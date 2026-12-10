@@ -1,0 +1,50 @@
+[*] ko-syms precheck: 226 symbols for 6.12.58-android16-6-maybe-dirty-4k
+[*] profile=./profile.json release=6.12.58-android16-6-maybe-dirty-4k workdir=/data/local/tmp/cve99491 label="adapted from 6.12.58-android16-6-maybe-dirty-4k" verified=0
+[stats] mode=real_cred ksu=1 cpu=0 spray=4096 spread=300
+[+] worker.func = 0xffffffd300cc232c  slide = 0x127fe00000
+[+] host /dev/input/event10 low=0xe0c99178 high=0xffffff88 base=0xffffff88e0c98000 aligned=yes
+[+] oracle hit: target slot reclaimed by our skb (depth 64)
+[+] self cell 0xffffff88e0c99190
+[+] uinput dev 0xffffff8030e53800 (list hop 3)
+[+] uinput trigger armed (grab=0xffffff88e0c98256)
+[+] cpu0 runqueue 0xffffff8b67b9fec0
+[+] init_cred security=0xffffff8800005400 user=0xffffffd3023c2358 ns=0xffffffd3023c20e0 cap=0x1ffffffffff
+[+] task 0xffffff886fea8000 (idle 0xffffffd3023ada40)
+[*] comm probe 1: 16 00 00 00
+[+] task pointer verified through comm
+[step] permissive try 1
+[+] SELinux permissive (policy live)
+[*] oom_score_adj=-1000
+[+] forged cred 0xffffff88e0c98c0e (usage 0x70000000)
+[*] swap 1: uid=0 gid=0
+[*] real_cred probe 1: cap_effective=0x1ffffffffff
+[+] cred == real_cred (cap_effective=0x1ffffffffff)
+[*] state 2: 00 01 00 00 00 00
+[*] setcon rc=12 errno=14
+[*] attr/current='u:r:shell:s0'
+[+] outq disarmed
+[*] getenforce now 1
+[+] armed holder pid 10465
+[step] ksu-permissive try 1
+[pm] cmd="pm path 'me.weishu.kernelsu'" rc=0 out="package:/data/app/~~_UB8LUraXin2ZyMYnzIEKg==/me.weishu.kernelsu-gOPkWY2VYEOdFUqpFvjOBg==/base.apk
+"
+[pm] path="/data/app/~~_UB8LUraXin2ZyMYnzIEKg==/me.weishu.kernelsu-gOPkWY2VYEOdFUqpFvjOBg==/base.apk" access=0 errno=17
+[ksu] manager apk via pm: /data/app/~~_UB8LUraXin2ZyMYnzIEKg==/me.weishu.kernelsu-gOPkWY2VYEOdFUqpFvjOBg==/base.apk
+[ksu] cache miss manager=me.weishu.kernelsu ver=v3.3.1
+[ksu] extract android16-6.12_kernelsu.ko (/data/app/~~_UB8LUraXin2ZyMYnzIEKg==/me.weishu.kernelsu-gOPkWY2VYEOdFUqpFvjOBg==/base.apk)
+[ksu] cache stored manager=me.weishu.kernelsu ver=v3.3.1
+[ksu] ko_patch slide=0x127fe00000 release=6.12.58-android16-6-maybe-dirty-4k
+TRACK_THRONE=patched track=0x6018 adrp=0x6058 ldr=0x605c rd=x0
+NOENFORCE=patched count=1
+PATCHED=226 MISSING=0 TABLE=226 VERMAGIC=6.12.58-android16-6-maybe-dirty-4k SMP preempt mod_unload modversions aarch64
+[ksu] finit_module=0 errno=0
+[ksu] stage: cp '/data/local/tmp/cve99491/ksud' '/data/adb/ksud'
+[ksu] stage: mkdir -p '/data/adb/ksu/bin' '/data/adb/modules'
+[ksu] stage: chmod 755 '/data/adb/ksud'
+[ksu] stage: '/data/adb/ksud' install
+[ksu] stage: ln -sf '/data/adb/ksud' '/data/adb/ksu/bin'/su
+[ksu] stage: ln -sf '/data/adb/ksud' '/data/adb/ksu/bin'/ksud
+[ksu] stage: '/data/adb/ksud' feature set su_compat 1
+[ksu] stage: '/data/adb/ksud' feature set shell_su_adb_only 0
+[ksu] module live, userspace failures=0 enforce=1
+[+] ksu ready

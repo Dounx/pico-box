@@ -1,0 +1,87 @@
+--------- beginning of main
+12-11 00:16:46.948  9681  9681 I PicoBox : PicoBox 0.1.0 启动。设备: B3110 / swan
+12-11 00:16:46.949  9681  9681 I PicoBox : 临时 Root 仅在本 boot 有效；重启后需重新执行。
+12-11 00:16:52.299 10627 10627 I PicoBox : PicoBox 0.1.0 启动。设备: B3110 / swan
+12-11 00:16:52.299 10627 10627 I PicoBox : 临时 Root 仅在本 boot 有效；重启后需重新执行。
+12-11 00:16:52.299 10627 10627 I PicoBox : 收到外部指令: ksu
+12-11 00:16:54.801 10627 10627 I PicoBox : ▶ 加载 KernelSU（late-load） …
+12-11 00:16:59.272 10627 10627 I PicoBox : · exp 已是最新
+12-11 00:16:59.272 10627 10627 I PicoBox : · pbd 已是最新
+12-11 00:16:59.272 10627 10627 I PicoBox : · profile.json 已是最新
+12-11 00:16:59.272 10627 10627 I PicoBox : · ko-syms.txt 已是最新
+12-11 00:16:59.272 10627 10627 I PicoBox : · kernelsu.apk 已是最新
+12-11 00:16:59.272 10627 10627 I PicoBox : · shizuku.apk 已是最新
+12-11 00:16:59.272 10627 10627 I PicoBox : --- 部署到 /data/local/tmp/cve99491 ---
+12-11 00:16:59.272 10627 10627 I PicoBox : ---
+12-11 00:16:59.272 10627 10627 I PicoBox : 19db5c0ccc36b26ee8b0cd78b5cd94e5  /data/local/tmp/cve99491/exp
+12-11 00:16:59.272 10627 10627 I PicoBox : 442954dd736fdc883be396b5b113d3df  /data/local/tmp/cve99491/pbd
+12-11 00:16:59.272 10627 10627 I PicoBox : 86db5c8fac920f5fd2f31fc57e770928  /data/local/tmp/cve99491/profile.json
+12-11 00:16:59.272 10627 10627 I PicoBox : ea74df41cd0d44beade63d875d98d144  /data/local/tmp/cve99491/ko-syms.txt
+12-11 00:16:59.272 10627 10627 I PicoBox : c8d438ea5948522bfb5911da6ff3d91e  /data/local/tmp/cve99491/kernelsu.apk
+12-11 00:16:59.272 10627 10627 I PicoBox : 2b891fca8962006f82e6eaa92e7aee1c  /data/local/tmp/cve99491/shizuku.apk
+12-11 00:16:59.272 10627 10627 I PicoBox : 
+12-11 00:16:59.272 10627 10627 I PicoBox : Success
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] KernelSU 管理器安装成功
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] ko-syms precheck: 226 symbols for 6.12.58-android16-6-maybe-dirty-4k
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] profile=./profile.json release=6.12.58-android16-6-maybe-dirty-4k workdir=/data/local/tmp/cve99491 label="adapted from 6.12.58-android16-6-maybe-dirty-4k" verified=0
+12-11 00:16:59.272 10627 10627 I PicoBox : [stats] mode=real_cred ksu=1 cpu=0 spray=4096 spread=300
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] worker.func = 0xffffffd791ec232c  slide = 0x1711000000
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] host /dev/input/event8 low=0xad5f1178 high=0xffffff8a base=0xffffff8aad5f0000 aligned=yes
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] oracle hit: target slot reclaimed by our skb (depth 64)
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] self cell 0xffffff8aad5f1190
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] uinput dev 0xffffff8ab7697000 (list hop 3)
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] uinput trigger armed (grab=0xffffff8aad5f0256)
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] cpu0 runqueue 0xffffff8b67b9fec0
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] init_cred security=0xffffff8800005400 user=0xffffffd7935c2358 ns=0xffffffd7935c20e0 cap=0x1ffffffffff
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] task 0xffffff8870b35900 (idle 0xffffffd7935ada40)
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] comm probe 1: 16 00 00 00
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] task pointer verified through comm
+12-11 00:16:59.272 10627 10627 I PicoBox : [step] permissive try 1
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] SELinux permissive (policy live)
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] oom_score_adj=-1000
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] forged cred 0xffffff8aad5f0c0e (usage 0x70000000)
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] swap 1: uid=0 gid=0
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] real_cred probe 1: cap_effective=0x1ffffffffff
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] cred == real_cred (cap_effective=0x1ffffffffff)
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] state 1: 00 01 00 00 00 00
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] setcon rc=12 errno=14
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] attr/current='u:r:shell:s0'
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] outq disarmed
+12-11 00:16:59.272 10627 10627 I PicoBox : [*] getenforce now 1
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] armed holder pid 10958
+12-11 00:16:59.272 10627 10627 I PicoBox : [step] ksu-permissive try 1
+12-11 00:16:59.272 10627 10627 I PicoBox : [pm] cmd="pm path 'me.weishu.kernelsu'" rc=0 out="package:/data/app/~~c1mAvOLOeZR9dWYwMFPsMQ==/me.weishu.kernelsu-w_VbCWbma2jGWr5pNWna9g==/base.apk
+12-11 00:16:59.272 10627 10627 I PicoBox : "
+12-11 00:16:59.272 10627 10627 I PicoBox : [pm] path="/data/app/~~c1mAvOLOeZR9dWYwMFPsMQ==/me.weishu.kernelsu-w_VbCWbma2jGWr5pNWna9g==/base.apk" access=0 errno=17
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] manager apk via pm: /data/app/~~c1mAvOLOeZR9dWYwMFPsMQ==/me.weishu.kernelsu-w_VbCWbma2jGWr5pNWna9g==/base.apk
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] cache miss manager=me.weishu.kernelsu ver=v3.3.1
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] extract android16-6.12_kernelsu.ko (/data/app/~~c1mAvOLOeZR9dWYwMFPsMQ==/me.weishu.kernelsu-w_VbCWbma2jGWr5pNWna9g==/base.apk)
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] cache stored manager=me.weishu.kernelsu ver=v3.3.1
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] ko_patch slide=0x1711000000 release=6.12.58-android16-6-maybe-dirty-4k
+12-11 00:16:59.272 10627 10627 I PicoBox : TRACK_THRONE=patched track=0x6018 adrp=0x6058 ldr=0x605c rd=x0
+12-11 00:16:59.272 10627 10627 I PicoBox : NOENFORCE=patched count=1
+12-11 00:16:59.272 10627 10627 I PicoBox : PATCHED=226 MISSING=0 TABLE=226 VERMAGIC=6.12.58-android16-6-maybe-dirty-4k SMP preempt mod_unload modversions aarch64
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] finit_module=0 errno=0
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: cp '/data/local/tmp/cve99491/ksud' '/data/adb/ksud'
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: mkdir -p '/data/adb/ksu/bin' '/data/adb/modules'
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: chmod 755 '/data/adb/ksud'
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: '/data/adb/ksud' install
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: ln -sf '/data/adb/ksud' '/data/adb/ksu/bin'/su
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: ln -sf '/data/adb/ksud' '/data/adb/ksu/bin'/ksud
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: '/data/adb/ksud' feature set su_compat 1
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] stage: '/data/adb/ksud' feature set shell_su_adb_only 0
+12-11 00:16:59.272 10627 10627 I PicoBox : [ksu] module live, userspace failures=0 enforce=1
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] ksu ready
+12-11 00:16:59.272 10627 10627 I PicoBox : 
+12-11 00:16:59.272 10627 10627 I PicoBox : [+] KernelSU 已加载（su → u:r:ksu:s0）
+12-11 00:16:59.273 10627 10627 I PicoBox : ✔ 加载 KernelSU（late-load） 完成
+12-11 00:17:14.518 10628 10628 I PicoBox : PicoBox 0.1.0 启动。设备: B3110 / swan
+12-11 00:17:14.518 10628 10628 I PicoBox : 临时 Root 仅在本 boot 有效；重启后需重新执行。
+12-11 00:17:14.518 10628 10628 I PicoBox : 收到外部指令: exec id; getenforce; echo VIA_KSU
+12-11 00:17:17.022 10628 10628 I PicoBox : ▶ Root 命令: id; getenforce; echo VIA_KSU …
+12-11 00:17:17.227 10628 10628 I PicoBox : uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0
+12-11 00:17:17.227 10628 10628 I PicoBox : Enforcing
+12-11 00:17:17.227 10628 10628 I PicoBox : VIA_KSU
+12-11 00:17:17.229 10628 10628 I PicoBox : ✔ Root 命令: id; getenforce; echo VIA_KSU 完成
+12-11 00:17:34.743 10841 10841 I PicoBox : PicoBox 0.1.0 启动。设备: B3110 / swan
+12-11 00:17:34.743 10841 10841 I PicoBox : 临时 Root 仅在本 boot 有效；重启后需重新执行。

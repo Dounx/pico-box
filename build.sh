@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# PicoBox build script (no Gradle needed).
+#
+#   ./build.sh            build dist/PicoBox.apk
+#   ./build.sh clean      remove build outputs
+#
+# Requirements (macOS, already present in the reference environment):
+#   - Android SDK build-tools 36.1.0 (aapt2, aidl, d8, zipalign, apksigner)
+#   - Android platform android-36 (android.jar)
+#   - Android NDK (28.2.13676358 by default, override with NDK=...)
+#   - JDK 11+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+
+SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+BT="${BUILD_TOOLS:-$SDK/build-tools/36.1.0}"
+AJ="${ANDROID_JAR:-$SDK/platforms/android-36/android.jar}"
+NDK="${NDK:-$SDK/ndk/28.2.13676358}"
+PRE="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+CC="$PRE/aarch64-linux-android24-clang"
+STRIP="$PRE/llvm-strip"
+
+OUT="$ROOT/build/app"
+DIST="$ROOT/dist"
+VERSION_NAME="0.1.0"
+VERSION_CODE=1
+
+red()  { printf '\033[31m%s\033[0m\n' "$*"; }
+green(){ printf '\033[32m%s\033[0m\n' "$*"; }
+step() { printf '\n\033[36m== %s ==\033[0m\n' "$*"; }
+
+if [ "${1:-}" = "clean" ]; then
+    rm -rf "$OUT" "$DIST"
+    green "cleaned"
+    exit 0
+fi
+
+for f in "$BT/aapt2" "$BT/aidl" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$AJ" "$CC"; do
+    [ -e "$f" ] || { red "missing tool: $f"; exit 1; }
+done
+for f in payload/exp payload/profile.json payload/ko-syms.txt payload/kernelsu.apk payload/shizuku.apk \
+         payload/shizuku/shizuku-provider.jar payload/shizuku/shizuku-aidl.jar \
+         payload/shizuku/androidx-annotation.jar; do
+    [ -e "$f" ] || { red "missing payload file: $f"; exit 1; }
+done
+
+rm -rf "$OUT"
+mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/assets"
+
+# ---------------------------------------------------------------- native --
+step "Building pbd (aarch64 static)"
+"$CC" -O2 -Wall -Wextra -static -o "$OUT/assets/pbd" native/pbd/pbd.c
+"$STRIP" --strip-all "$OUT/assets/pbd"
+ls -l "$OUT/assets/pbd"
+
+step "Staging payload assets"
+cp payload/exp payload/profile.json payload/ko-syms.txt \
+   payload/kernelsu.apk payload/shizuku.apk "$OUT/assets/"
+chmod 755 "$OUT/assets/exp" "$OUT/assets/pbd"
+ls -l "$OUT/assets/"
+
+# ------------------------------------------------------------------ aidl --
+step "Compiling AIDL"
+"$BT/aidl" -I app/src -o "$OUT/gen" app/src/com/dounx/picobox/IPicoShell.aidl
+
+# ------------------------------------------------------------- javac/d8 --
+step "Compiling Java"
+SZ_CP="$AJ:$ROOT/payload/shizuku/shizuku-provider.jar:$ROOT/payload/shizuku/shizuku-aidl.jar:$ROOT/payload/shizuku/androidx-annotation.jar"
+find app/src third_party/shizuku-api "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+# The Shizuku sources in third_party are only used for the client API classes
+# (rikka.shizuku.* / rikka.sui.*); ShizukuProvider and BinderContainer come from
+# the prebuilt jars above.
+javac -source 11 -target 11 -encoding UTF-8 -nowarn \
+      -classpath "$SZ_CP" -d "$OUT/classes" @"$OUT/sources.txt"
+
+step "Dexing (d8)"
+find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
+"$BT/d8" --lib "$AJ" --min-api 34 --output "$OUT/dex" \
+    @"$OUT/classes.txt" \
+    payload/shizuku/shizuku-provider.jar \
+    payload/shizuku/shizuku-aidl.jar \
+    payload/shizuku/androidx-annotation.jar
+
+# ------------------------------------------------------------------- apk --
+step "Linking APK resources/assets"
+"$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJ" \
+    --manifest app/AndroidManifest.xml \
+    --min-sdk-version 34 --target-sdk-version 36 \
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+    -A "$OUT/assets"
+
+( cd "$OUT/dex" && zip -q -j ../unsigned.apk classes.dex )
+
+step "Aligning and signing"
+"$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+
+KS="$HOME/.android/debug.keystore"
+if [ ! -f "$KS" ]; then
+    mkdir -p "$(dirname "$KS")"
+    keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
+        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+fi
+mkdir -p "$DIST"
+"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+    --out "$DIST/PicoBox.apk" "$OUT/aligned.apk"
+"$BT/apksigner" verify --print-certs "$DIST/PicoBox.apk" | head -3
+
+step "Result"
+ls -lh "$DIST/PicoBox.apk"
+shasum -a 256 "$DIST/PicoBox.apk" | sed 's/^/sha256 /'
+green "done: $DIST/PicoBox.apk"
