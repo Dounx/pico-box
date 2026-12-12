@@ -5,9 +5,9 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -32,17 +32,19 @@ import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.dounx.picobox.ui.CeramicDialView;
 import com.dounx.picobox.ui.ModeSwitchView;
+import com.dounx.picobox.ui.OnboardingSheet;
 import com.dounx.picobox.ui.PorcelainNavBar;
 import com.dounx.picobox.ui.PorcelainSheet;
 import com.dounx.picobox.ui.PorcelainTheme;
+import com.dounx.picobox.ui.SetupChecklistView;
 import com.dounx.picobox.ui.SpatialTouch;
+import com.dounx.picobox.ui.WirelessAdbSheet;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -66,6 +68,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     private static final String TAG = "PicoBox";
     private static final String VERSION = "0.2.0";
+    private static final String PREFS_NAME = "picobox_prefs";
+    private static final String KEY_ONBOARDING_DONE = "onboarding_v1_done";
 
     private static final int TAB_HOME = 0;
     private static final int TAB_TERM = 1;
@@ -78,6 +82,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     private ShizukuShell shizuku;
     private PorcelainSheet sheet;
+    private OnboardingSheet onboardingSheet;
+    private WirelessAdbSheet wirelessAdbSheet;
 
     // Root & navigation views
     private FrameLayout rootOverlayHost;
@@ -92,6 +98,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private LinearLayout homeMetaCol;
     private CeramicDialView dialView;
     private ModeSwitchView modeSwitch;
+    private SetupChecklistView setupChecklist;
     private LinearLayout activeActionsRow;
     private TextView openMgrBtn;
     private TextView homeCaption;
@@ -150,7 +157,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         appendLog("临时 Root 与 KernelSU 仅在本 boot 内存态有效，重启自动恢复。", 0);
 
         refreshStatus();
+        boolean hasExternalCmd = hasIntentCommand(getIntent());
         handleIntentCommand(getIntent());
+        if (!hasExternalCmd && shouldShowFirstRunOnboarding()) {
+            ui.postDelayed(() -> showOnboarding(), 320);
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -177,6 +188,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        if (onboardingSheet != null && onboardingSheet.isShowing()) {
+            onboardingSheet.refreshFromCallbacks(true);
+        }
     }
 
     @Override
@@ -188,6 +202,14 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (wirelessAdbSheet != null && wirelessAdbSheet.isShowing()) {
+            wirelessAdbSheet.dismiss();
+            return;
+        }
+        if (onboardingSheet != null && onboardingSheet.isShowing()) {
+            onboardingSheet.dismiss(false);
+            return;
+        }
         if (sheet != null && sheet.isShowing()) {
             sheet.dismiss();
             return;
@@ -202,6 +224,12 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        if (wirelessAdbSheet != null) {
+            wirelessAdbSheet.destroy();
+        }
+        if (onboardingSheet != null && onboardingSheet.isShowing()) {
+            onboardingSheet.dismiss(false);
+        }
         if (shizuku != null) {
             shizuku.removeListener(this);
             shizuku.stop();
@@ -217,6 +245,14 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     }
 
     // --------------------------------------------------- host intent commands
+
+    private boolean hasIntentCommand(Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        String cmd = intent.getStringExtra("cmd");
+        return cmd != null && !cmd.isEmpty();
+    }
 
     /**
      * Host-driven command interface (used by host/picobox.sh & tests):
@@ -318,7 +354,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         navBar = new PorcelainNavBar(this);
         navBar.setOnTabSelectedListener(this::onSwitchTab);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60));
         nlp.bottomMargin = dp(8);
         shell.addView(navBar, nlp);
 
@@ -349,6 +385,81 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         rootOverlayHost.addView(toastPill, tlp);
 
         sheet = new PorcelainSheet(this, rootOverlayHost);
+        wirelessAdbSheet = new WirelessAdbSheet(this, rootOverlayHost, new WirelessAdbSheet.Callbacks() {
+            @Override
+            public boolean isShizukuAlive() {
+                return shizuku != null && shizuku.binderAlive();
+            }
+
+            @Override
+            public void onShizukuStarted() {
+                refreshStatus();
+                if (onboardingSheet != null && onboardingSheet.isShowing()) {
+                    onboardingSheet.refreshFromCallbacks(true);
+                }
+            }
+
+            @Override
+            public void onCopyDesktopCommand() {
+                copyText("adb 启动命令", OnboardingSheet.CMD_ADB_START);
+            }
+
+            @Override
+            public void onToast(String message) {
+                showToast(message);
+            }
+        });
+        onboardingSheet = new OnboardingSheet(this, rootOverlayHost, new OnboardingSheet.Callbacks() {
+            @Override
+            public OnboardingSheet.LiveState queryLiveState() {
+                return queryOnboardingLiveState();
+            }
+
+            @Override
+            public void onInstallShizuku() {
+                installShizukuFromAsset();
+            }
+
+            @Override
+            public void onOpenWirelessStart() {
+                showWirelessAdbSheet();
+            }
+
+            @Override
+            public void onCopyCommand(String label, String command) {
+                copyText(label, command);
+            }
+
+            @Override
+            public void onRequestPermission() {
+                requestShizukuPermission();
+            }
+
+            @Override
+            public void onTriggerEnable() {
+                loadKernelSu();
+            }
+
+            @Override
+            public void onOpenTerminal() {
+                navBar.selectTab(TAB_TERM, true);
+            }
+
+            @Override
+            public void onOpenKsuManager() {
+                openKsuManager();
+            }
+
+            @Override
+            public void onRequestReboot() {
+                confirmReboot();
+            }
+
+            @Override
+            public void onDismissed(boolean completed) {
+                markOnboardingSeen();
+            }
+        });
 
         rootOverlayHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
             if ((r - l) != (or2 - ol) || (b - t) != (ob - ot)) {
@@ -382,10 +493,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         LinearLayout brandBtn = new LinearLayout(this);
         brandBtn.setOrientation(LinearLayout.HORIZONTAL);
         brandBtn.setGravity(Gravity.CENTER_VERTICAL);
-        brandBtn.setPadding(dp(6), dp(6), dp(10), dp(6));
-        brandBtn.setBackground(PorcelainTheme.roundedRect(this, Color.TRANSPARENT, 0, 12f));
+        brandBtn.setMinimumHeight(dp(46));
+        brandBtn.setPadding(dp(10), dp(8), dp(14), dp(8));
+        brandBtn.setBackground(PorcelainTheme.roundedRect(this, Color.TRANSPARENT, 0, 14f));
         brandBtn.setClickable(true);
-        SpatialTouch.bind(brandBtn, 1.03f, 0.96f);
+        SpatialTouch.bind(brandBtn, 1.04f, 0.95f);
         brandBtn.setOnClickListener(v -> showDeviceInfoSheet());
 
         headerDot = new View(this);
@@ -410,37 +522,43 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         // Device pill (also opens telemetry sheet)
         TextView devChip = new TextView(this);
         devChip.setText(Build.MODEL != null && !Build.MODEL.isEmpty() ? Build.MODEL : "B3110");
-        devChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        devChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         devChip.setTypeface(Typeface.MONOSPACE);
         devChip.setTextColor(PorcelainTheme.INK_SECONDARY);
+        devChip.setGravity(Gravity.CENTER);
+        devChip.setMinHeight(dp(44));
         devChip.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_HOVER, 0));
-        devChip.setPadding(dp(11), dp(5), dp(11), dp(5));
+        devChip.setPadding(dp(14), dp(8), dp(14), dp(8));
         devChip.setClickable(true);
         SpatialTouch.bind(devChip);
         devChip.setOnClickListener(v -> showDeviceInfoSheet());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.rightMargin = dp(6);
+        clp.rightMargin = dp(10);
         bar.addView(devChip, clp);
 
-        // Top-right ⋯ Utilities button
+        // Top-right ⋯ Utilities button (48x48dp gaze-friendly target)
         TextView moreBtn = new TextView(this);
         moreBtn.setText("⋯");
-        moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         moreBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        moreBtn.setTextColor(PorcelainTheme.INK_SECONDARY);
+        moreBtn.setTextColor(PorcelainTheme.INK_PRIMARY);
         moreBtn.setGravity(Gravity.CENTER);
-        moreBtn.setBackground(PorcelainTheme.pill(this, Color.TRANSPARENT, 0));
+        moreBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_HOVER, 0));
         moreBtn.setClickable(true);
-        SpatialTouch.bind(moreBtn, 1.08f, 0.92f);
+        SpatialTouch.bind(moreBtn, 1.07f, 0.93f);
         moreBtn.setOnClickListener(v -> showToolsSheet());
-        bar.addView(moreBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        bar.addView(moreBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         return bar;
     }
 
     private View buildHomePane() {
-        FrameLayout wrapper = new FrameLayout(this);
+        ScrollView wrapper = new ScrollView(this);
+        wrapper.setFillViewport(true);
+        wrapper.setVerticalScrollBarEnabled(false);
+        wrapper.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        wrapper.setDefaultFocusHighlightEnabled(false);
 
         homeLayout = new LinearLayout(this);
         homeLayout.setOrientation(LinearLayout.VERTICAL);
@@ -459,16 +577,44 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         homeMetaCol.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = dp(24);
+        metaLp.topMargin = dp(20);
         homeLayout.addView(homeMetaCol, metaLp);
 
-        // Mode switch (KernelSU | Temp Root) — visible only in READY state
+        // Mode switch hidden by default (KernelSU is the primary one-tap flow)
         modeSwitch = new ModeSwitchView(this);
-        modeSwitch.setOnModeChangedListener(isKsu -> {
-            ksuMode = isKsu;
-            renderHomeState();
-        });
+        modeSwitch.setVisibility(View.GONE);
         homeMetaCol.addView(modeSwitch, new LinearLayout.LayoutParams(dp(218), dp(40)));
+
+        // Live 3-step Shizuku preparation checklist — visible only in OFFLINE state
+        setupChecklist = new SetupChecklistView(this, new SetupChecklistView.Callbacks() {
+            @Override
+            public void onInstallShizuku() {
+                installShizukuFromAsset();
+            }
+
+            @Override
+            public void onOpenWirelessStart() {
+                showWirelessAdbSheet();
+            }
+
+            @Override
+            public void onCopyCommand(String label, String command) {
+                copyText(label, command);
+            }
+
+            @Override
+            public void onRequestPermission() {
+                requestShizukuPermission();
+            }
+
+            @Override
+            public void onShowGuide() {
+                showOnboarding();
+            }
+        });
+        setupChecklist.setVisibility(View.GONE);
+        homeMetaCol.addView(setupChecklist, new LinearLayout.LayoutParams(
+                dp(316), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Active quick-jump pills (visible only when Rooted)
         activeActionsRow = new LinearLayout(this);
@@ -478,11 +624,13 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         TextView openTermBtn = new TextView(this);
         openTermBtn.setText("打开 Root 终端 →");
-        openTermBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        openTermBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         openTermBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         openTermBtn.setTextColor(PorcelainTheme.INK_ON_DARK);
+        openTermBtn.setGravity(Gravity.CENTER);
+        openTermBtn.setMinHeight(dp(48));
         openTermBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.INK_PRIMARY, 0));
-        openTermBtn.setPadding(dp(20), dp(10), dp(20), dp(10));
+        openTermBtn.setPadding(dp(22), dp(12), dp(22), dp(12));
         openTermBtn.setElevation(dpF(4));
         openTermBtn.setClickable(true);
         SpatialTouch.bind(openTermBtn);
@@ -491,36 +639,38 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         openMgrBtn = new TextView(this);
         openMgrBtn.setText("管理器 ↗");
-        openMgrBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        openMgrBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         openMgrBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         openMgrBtn.setTextColor(PorcelainTheme.INK_PRIMARY);
+        openMgrBtn.setGravity(Gravity.CENTER);
+        openMgrBtn.setMinHeight(dp(48));
         openMgrBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_STONE, 0));
-        openMgrBtn.setPadding(dp(16), dp(10), dp(16), dp(10));
+        openMgrBtn.setPadding(dp(18), dp(12), dp(18), dp(12));
         openMgrBtn.setClickable(true);
         openMgrBtn.setVisibility(View.GONE);
         SpatialTouch.bind(openMgrBtn);
         openMgrBtn.setOnClickListener(v -> openKsuManager());
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.leftMargin = dp(8);
+        mlp.leftMargin = dp(12);
         activeActionsRow.addView(openMgrBtn, mlp);
 
         homeMetaCol.addView(activeActionsRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Single calm caption line
+        // Calm caption / mode expectation line
         homeCaption = new TextView(this);
-        homeCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        homeCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
         homeCaption.setTextColor(PorcelainTheme.INK_MUTED);
         homeCaption.setGravity(Gravity.CENTER);
-        homeCaption.setLineSpacing(dpF(3), 1f);
+        homeCaption.setLineSpacing(dpF(3.5f), 1f);
         LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        capLp.topMargin = dp(14);
+        capLp.topMargin = dp(12);
         homeMetaCol.addView(homeCaption, capLp);
 
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wrapper.addView(homeLayout, hlp);
         return wrapper;
     }
@@ -576,9 +726,14 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         TextView clearBtn = new TextView(this);
         clearBtn.setText("清屏");
-        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        clearBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         clearBtn.setTextColor(PorcelainTheme.INK_SECONDARY);
-        clearBtn.setPadding(dp(10), dp(4), dp(4), dp(4));
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setMinHeight(dp(44));
+        clearBtn.setMinWidth(dp(64));
+        clearBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_STONE, 0));
+        clearBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
         clearBtn.setClickable(true);
         SpatialTouch.bind(clearBtn);
         clearBtn.setOnClickListener(v -> clearTerminal());
@@ -593,52 +748,64 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         termTranscript = new LinearLayout(this);
         termTranscript.setOrientation(LinearLayout.VERTICAL);
-        addTerminalHint("# 提权完成后，点击下方预设命令或直接输入执行。");
+        addTerminalHint("# 提权完成后，注视点击下方预设命令或输入执行。");
         termScroll.addView(termTranscript);
 
         root.addView(termScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Porcelain preset chips
-        HorizontalScrollView presets = new HorizontalScrollView(this);
-        presets.setHorizontalScrollBarEnabled(false);
-        presets.setPadding(0, dp(10), 0, dp(10));
+        // 2x3 gaze-friendly preset command grid (zero horizontal dragging needed)
+        LinearLayout presetGrid = new LinearLayout(this);
+        presetGrid.setOrientation(LinearLayout.VERTICAL);
+        presetGrid.setPadding(0, dp(10), 0, dp(10));
 
-        LinearLayout presetRow = new LinearLayout(this);
-        presetRow.setOrientation(LinearLayout.HORIZONTAL);
         String[] cmds = {"id", "getenforce", "ls -l /dev/uhid", "cat /proc/cmdline", "free -m", "dmesg | tail -20"};
         String[] labels = {"id", "getenforce", "/dev/uhid", "cmdline", "free -m", "dmesg"};
-        for (int i = 0; i < cmds.length; i++) {
-            final String fullCmd = cmds[i];
-            TextView chip = new TextView(this);
-            chip.setText(labels[i]);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            chip.setTypeface(Typeface.MONOSPACE);
-            chip.setTextColor(PorcelainTheme.INK_PRIMARY);
-            chip.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_CHIP, PorcelainTheme.BORDER_SUBTLE));
-            chip.setPadding(dp(13), dp(7), dp(13), dp(7));
-            chip.setClickable(true);
-            SpatialTouch.bind(chip);
-            chip.setOnClickListener(v -> {
-                commandInput.setText(fullCmd);
-                commandInput.setSelection(fullCmd.length());
-                runCommand();
-            });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            p.rightMargin = dp(6);
-            presetRow.addView(chip, p);
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                int i = rowIdx * 3 + col;
+                final String fullCmd = cmds[i];
+                TextView chip = new TextView(this);
+                chip.setText(labels[i]);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+                chip.setTypeface(Typeface.MONOSPACE);
+                chip.setTextColor(PorcelainTheme.INK_PRIMARY);
+                chip.setGravity(Gravity.CENTER);
+                chip.setMinHeight(dp(44));
+                chip.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_CHIP, PorcelainTheme.BORDER_SUBTLE));
+                chip.setPadding(dp(10), dp(10), dp(10), dp(10));
+                chip.setClickable(true);
+                SpatialTouch.bind(chip);
+                chip.setOnClickListener(v -> {
+                    commandInput.setText(fullCmd);
+                    commandInput.setSelection(fullCmd.length());
+                    runCommand();
+                });
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col < 2) {
+                    p.rightMargin = dp(8);
+                }
+                row.addView(chip, p);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (rowIdx == 0) {
+                rlp.bottomMargin = dp(8);
+            }
+            presetGrid.addView(row, rlp);
         }
-        presets.addView(presetRow);
-        root.addView(presets);
+        root.addView(presetGrid);
 
-        // Input bar + dark ink Execute pill
+        // Input bar + dark ink Execute pill (48dp tall for eye+pinch)
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
 
         commandInput = new EditText(this);
-        commandInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        commandInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         commandInput.setTypeface(Typeface.MONOSPACE);
         commandInput.setTextColor(PorcelainTheme.INK_PRIMARY);
         commandInput.setHintTextColor(PorcelainTheme.INK_FAINT);
@@ -659,23 +826,24 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             return false;
         });
 
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        ilp.rightMargin = dp(8);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        ilp.rightMargin = dp(10);
         inputRow.addView(commandInput, ilp);
 
         TextView runBtn = new TextView(this);
         runBtn.setText("运行");
-        runBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        runBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         runBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         runBtn.setTextColor(PorcelainTheme.INK_ON_DARK);
         runBtn.setGravity(Gravity.CENTER);
+        runBtn.setMinWidth(dp(78));
         runBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.INK_PRIMARY, 0));
-        runBtn.setPadding(dp(20), 0, dp(20), 0);
+        runBtn.setPadding(dp(22), 0, dp(22), 0);
         runBtn.setClickable(true);
         SpatialTouch.bind(runBtn);
         runBtn.setOnClickListener(v -> runCommand());
         inputRow.addView(runBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
 
         root.addView(inputRow);
         return root;
@@ -700,20 +868,32 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         TextView copyBtn = new TextView(this);
         copyBtn.setText("复制");
-        copyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        copyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         copyBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         copyBtn.setTextColor(PorcelainTheme.INK_PRIMARY);
-        copyBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        copyBtn.setGravity(Gravity.CENTER);
+        copyBtn.setMinHeight(dp(44));
+        copyBtn.setMinWidth(dp(64));
+        copyBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_STONE, 0));
+        copyBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
         copyBtn.setClickable(true);
         SpatialTouch.bind(copyBtn);
         copyBtn.setOnClickListener(v -> copyLog());
-        topRow.addView(copyBtn);
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cblp.rightMargin = dp(10);
+        topRow.addView(copyBtn, cblp);
 
         TextView clearBtn = new TextView(this);
         clearBtn.setText("清空");
-        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        clearBtn.setTextColor(PorcelainTheme.INK_MUTED);
-        clearBtn.setPadding(dp(10), dp(4), dp(4), dp(4));
+        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        clearBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        clearBtn.setTextColor(PorcelainTheme.INK_SECONDARY);
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setMinHeight(dp(44));
+        clearBtn.setMinWidth(dp(64));
+        clearBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_WELL, 0));
+        clearBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
         clearBtn.setClickable(true);
         SpatialTouch.bind(clearBtn);
         clearBtn.setOnClickListener(v -> clearLog());
@@ -754,6 +934,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         if (dialView == null) {
             return;
         }
+        if (onboardingSheet != null && onboardingSheet.isShowing()) {
+            onboardingSheet.refreshFromCallbacks(false);
+        }
         boolean shizukuBound = shizuku != null && shizuku.isBound();
 
         // Update terminal badge
@@ -769,13 +952,15 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
 
         modeSwitch.setVisibility(View.GONE);
+        setupChecklist.setVisibility(View.GONE);
         activeActionsRow.setVisibility(View.GONE);
         openMgrBtn.setVisibility(View.GONE);
+        homeCaption.setVisibility(View.VISIBLE);
 
         if (busy.get()) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
             dialView.setDialState(CeramicDialView.DialState.RUNNING, "", runningSub);
-            homeCaption.setText("请保持窗口开启，完成后自动就绪");
+            homeCaption.setText("请保持窗口开启，完成后自动就绪（约 10 秒～2 分钟）");
             return;
         }
 
@@ -788,19 +973,21 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         if (!shizukuBound) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.INK_FAINT));
-            if (shizuku == null || !shizuku.shizukuInstalled()) {
-                dialView.setDialState(CeramicDialView.DialState.OFFLINE, "安装通道", "Shizuku 未安装");
-                homeCaption.setText("点击安装内置 Shizuku，或在电脑运行 ./host/setup.sh");
-            } else if (!shizuku.binderAlive()) {
-                dialView.setDialState(CeramicDialView.DialState.OFFLINE, "连接通道", "Shizuku 未运行");
-                homeCaption.setText("每次开机需先在电脑运行 ./host/setup.sh");
-            } else if (!shizuku.hasPermission()) {
-                dialView.setDialState(CeramicDialView.DialState.OFFLINE, "授予权限", "等待 Shizuku 授权");
-                homeCaption.setText("点击圆盘在 Shizuku 弹窗中允许 PicoBox");
+            boolean installed = shizuku != null && shizuku.shizukuInstalled();
+            boolean alive = installed && shizuku.binderAlive();
+            boolean granted = alive && shizuku.hasPermission();
+            if (!installed) {
+                dialView.setDialState(CeramicDialView.DialState.OFFLINE, "安装通道", "步骤 1/3 · 未安装");
+            } else if (!alive) {
+                dialView.setDialState(CeramicDialView.DialState.OFFLINE, "启动通道", "步骤 2/3 · 未运行");
+            } else if (!granted) {
+                dialView.setDialState(CeramicDialView.DialState.OFFLINE, "授予权限", "步骤 3/3 · 待授权");
             } else {
                 dialView.setDialState(CeramicDialView.DialState.OFFLINE, "连接中…", "绑定 shell 服务");
-                homeCaption.setText("正在连接 Shizuku shell (uid=2000)…");
             }
+            setupChecklist.updateState(installed, alive, granted, false);
+            setupChecklist.setVisibility(View.VISIBLE);
+            homeCaption.setVisibility(View.GONE);
             return;
         }
 
@@ -832,23 +1019,17 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             return;
         }
 
-        // Default READY state
+        // Default READY state (KernelSU primary flow; Temp Root tucked in Tools menu)
         headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
-        modeSwitch.setVisibility(View.VISIBLE);
-        dialView.setDialState(CeramicDialView.DialState.READY, "一键启用",
-                ksuMode ? "KernelSU · su" : "临时 Root · pbd");
-        homeCaption.setText("Profile 匹配 · 自动部署 · 仅本次开机有效");
+        dialView.setDialState(CeramicDialView.DialState.READY, "一键启用", "KernelSU · su");
+        homeCaption.setText("自动部署并安装管理器 · 耗时约 10s–2m · 重启恢复");
     }
 
     private void onDialClicked() {
         CeramicDialView.DialState ds = dialView.getDialState();
         switch (ds) {
             case READY:
-                if (ksuMode) {
-                    loadKernelSu();
-                } else {
-                    oneTapRoot();
-                }
+                loadKernelSu();
                 break;
             case KSU_ACTIVE:
             case TEMP_ROOT_ACTIVE:
@@ -869,7 +1050,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         if (!shizuku.shizukuInstalled()) {
             installShizukuFromAsset();
         } else if (!shizuku.binderAlive()) {
-            showShizukuSheet();
+            showWirelessAdbSheet();
         } else if (!shizuku.hasPermission()) {
             requestShizukuPermission();
         } else {
@@ -893,9 +1074,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 profileOk ? PorcelainTheme.JADE : PorcelainTheme.CARMINE));
         rows.add(new PorcelainSheet.RowItem("Shizuku", shizukuStateText(),
                 (shizuku != null && shizuku.isBound()) ? PorcelainTheme.JADE : PorcelainTheme.INK_SECONDARY));
-        rows.add(new PorcelainSheet.RowItem("临时 Root",
-                pbdAlive ? "✓ 已启用 (" + pbdInfo + ")" : "未启用",
-                pbdAlive ? PorcelainTheme.JADE : PorcelainTheme.INK_MUTED));
+        if (pbdAlive) {
+            rows.add(new PorcelainSheet.RowItem("临时 Root",
+                    "✓ 已启用 (" + pbdInfo + ")", PorcelainTheme.JADE));
+        }
         rows.add(new PorcelainSheet.RowItem("KernelSU",
                 ksuActive ? "✓ 已加载 (su)" : "未加载",
                 ksuActive ? PorcelainTheme.JADE : PorcelainTheme.INK_MUTED));
@@ -915,6 +1097,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private void showToolsSheet() {
         List<PorcelainSheet.ActionItem> items = new ArrayList<>();
         items.add(new PorcelainSheet.ActionItem(
+                "使用引导", "查看工作原理、Shizuku 准备步骤与提权模式说明",
+                PorcelainTheme.JADE_DARK, this::showOnboarding));
+        items.add(new PorcelainSheet.ActionItem(
                 "刷新状态", "重新检测 Shizuku、pbd、KernelSU 与 PARKED",
                 0, () -> {
                     refreshStatus();
@@ -924,7 +1109,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 "重新部署载荷", "手动同步 payload 到 /data/local/tmp/cve99491",
                 0, this::deployPayload));
         items.add(new PorcelainSheet.ActionItem(
-                "Shizuku 通道管理", "安装内置 APK、打开 Shizuku 或重新授权",
+                "Shizuku 通道管理", "安装内置 APK、复制 adb 启动命令或请求授权",
                 0, this::showShizukuSheet));
         items.add(new PorcelainSheet.ActionItem(
                 "仅安装 KernelSU 管理器", ksuMgrVersion.isEmpty() ? "安装内置管理器 APK" : "当前已安装 " + ksuMgrVersion,
@@ -933,6 +1118,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             items.add(new PorcelainSheet.ActionItem(
                     "停止临时 Root 守护进程", "停止 pbd（需重启后才能再次触发 exploit）",
                     PorcelainTheme.AMBER_DARK, this::stopRoot));
+        } else if (profileOk && !ksuActive && shizuku != null && shizuku.isBound()) {
+            items.add(new PorcelainSheet.ActionItem(
+                    "备用：仅启用临时 Root (pbd)", "不安装 KernelSU 管理器，仅启动轻量守护进程",
+                    PorcelainTheme.INK_SECONDARY, this::oneTapRoot));
         }
         items.add(new PorcelainSheet.ActionItem(
                 "清除 PARKED 标记", "仅对旧 boot 残留有效（需二次确认）",
@@ -947,21 +1136,79 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private void showShizukuSheet() {
         List<PorcelainSheet.ActionItem> items = new ArrayList<>();
         items.add(new PorcelainSheet.ActionItem(
-                "安装内置 Shizuku", shizuku.shizukuInstalled() ? "已安装（点击直接打开）" : "从内置资产安装 Shizuku APK",
-                0, this::installShizukuFromAsset));
+                "无线调试启动 Shizuku", "头显内免电脑配对并直接启动服务",
+                PorcelainTheme.JADE, this::showWirelessAdbSheet));
         items.add(new PorcelainSheet.ActionItem(
-                "打开 Shizuku", "查看服务状态（开机后需在电脑运行 ./host/setup.sh）",
-                0, this::openShizuku));
+                "复制 adb 启动命令", "连接电脑开启 USB 调试后在终端运行（每次开机一次）",
+                PorcelainTheme.JADE_DARK,
+                () -> copyText("adb 启动命令", OnboardingSheet.CMD_ADB_START)));
+        items.add(new PorcelainSheet.ActionItem(
+                "安装内置 Shizuku", shizuku.shizukuInstalled() ? "已安装" : "从内置资产安装 Shizuku APK",
+                0, this::installShizukuFromAsset));
         items.add(new PorcelainSheet.ActionItem(
                 "请求 Shizuku 授权", "在 Shizuku 弹窗中允许 PicoBox 使用 shell 通道",
                 PorcelainTheme.JADE, this::requestShizukuPermission));
         sheet.showActionSheet("Shizuku 执行通道", items);
     }
 
+    private void showWirelessAdbSheet() {
+        if (sheet != null && sheet.isShowing()) {
+            sheet.dismiss();
+        }
+        if (wirelessAdbSheet != null) {
+            wirelessAdbSheet.show();
+        }
+    }
+
+    private boolean shouldShowFirstRunOnboarding() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        return !prefs.getBoolean(KEY_ONBOARDING_DONE, false);
+    }
+
+    private void markOnboardingSeen() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ONBOARDING_DONE, true)
+                .apply();
+    }
+
+    private OnboardingSheet.LiveState queryOnboardingLiveState() {
+        boolean installed = shizuku != null && shizuku.shizukuInstalled();
+        boolean alive = installed && shizuku.binderAlive();
+        boolean granted = alive && shizuku.hasPermission();
+        boolean bound = granted && shizuku.isBound();
+        if (granted && !bound) {
+            shizuku.ensureBoundAsync();
+        }
+        return new OnboardingSheet.LiveState(
+                installed, alive, granted, bound,
+                profileOk, busy.get(), ksuMode, ksuActive, pbdAlive,
+                parkedCurrentBoot, !ksuMgrVersion.isEmpty());
+    }
+
+    private void showOnboarding() {
+        if (sheet != null && sheet.isShowing()) {
+            sheet.dismiss();
+        }
+        if (onboardingSheet != null) {
+            onboardingSheet.show();
+        }
+    }
+
+    private void copyText(String label, String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            showToast("已复制" + label);
+        } catch (Throwable t) {
+            showToast("复制失败: " + t.getMessage());
+        }
+    }
+
     private void confirmReboot() {
         sheet.showConfirm(
                 "重启设备？",
-                "重启后临时 Root 与 KernelSU 会全部消失，设备恢复干净状态；开机后需重新在电脑运行 host/setup.sh。",
+                "重启后提权状态会全部清除，设备恢复干净状态；下次开机后需重新启动 Shizuku 服务。",
                 "确认重启",
                 PorcelainTheme.CARMINE,
                 this::rebootDevice);
@@ -1035,6 +1282,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             }
             toastPill.setText(msg);
             toastPill.setVisibility(View.VISIBLE);
+            toastPill.bringToFront();
             toastPill.animate().cancel();
             toastPill.setTranslationY(dpF(10));
             toastPill.animate()
@@ -1223,11 +1471,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             why.append("原因: ").append(shizuku.lastError()).append("。");
         }
         if (!shizuku.shizukuInstalled()) {
-            why.append("\n→ 先安装 Shizuku，或在电脑上运行 host/setup.sh。");
+            why.append("\n→ 请先安装内置 Shizuku。");
         } else if (!shizuku.binderAlive()) {
-            why.append("\n→ Shizuku 已安装但服务未运行：在电脑上运行 host/setup.sh（每次开机一次）。");
+            why.append("\n→ Shizuku 已安装但服务未运行：可通过无线调试或电脑 adb 启动（每次开机一次）。");
         } else if (!shizuku.hasPermission()) {
-            why.append("\n→ PicoBox 未被 Shizuku 授权：点核心按钮授权或在电脑重新运行 host/setup.sh。");
+            why.append("\n→ PicoBox 未被 Shizuku 授权：请点击授予权限并在弹窗中允许。");
         }
         return why.toString();
     }
@@ -1366,8 +1614,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             return;
         }
         if (!shizuku.binderAlive()) {
-            appendLog("Shizuku 服务未运行。请在电脑上执行 host/setup.sh 启动服务。", -1);
-            showToast("请先在电脑运行 host/setup.sh");
+            appendLog("Shizuku 服务未运行，请先通过无线调试或电脑 adb 启动服务。", -1);
+            showToast("请先启动 Shizuku 服务");
             return;
         }
         shizuku.requestPermission();
@@ -1375,26 +1623,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         showToast("请在弹窗中允许 Shizuku 授权");
     }
 
-    private void openShizuku() {
-        if (!shizuku.shizukuInstalled()) {
-            showToast("尚未安装 Shizuku");
-            return;
-        }
-        try {
-            Intent i = new Intent();
-            i.setComponent(new ComponentName(ShizukuShell.SHIZUKU_PACKAGE,
-                    "moe.shizuku.manager.MainActivity"));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        } catch (Throwable t) {
-            showToast("打开 Shizuku 失败: " + t.getMessage());
-        }
-    }
-
     private void installShizukuFromAsset() {
         if (shizuku.shizukuInstalled()) {
             appendLog("Shizuku 已安装。", 0);
-            openShizuku();
+            showToast("Shizuku 已安装");
             return;
         }
         runPlainAsync("安装 Shizuku", "正在安装 Shizuku…", () -> {
@@ -1409,11 +1641,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             installApk(apk);
             for (int i = 0; i < 30; i++) {
                 if (shizuku.shizukuInstalled()) {
-                    return "[+] Shizuku 安装成功。下次开机后仍需在电脑上运行 host/setup.sh 启动服务。";
+                    return "[+] Shizuku 安装成功。可通过无线调试或电脑 adb 启动 Shizuku 服务。";
                 }
                 Thread.sleep(1000);
             }
-            return "[?] 等待安装确认超时：请确认设备上的安装弹窗；或改用电脑端 host/setup.sh。";
+            return "[?] 等待安装确认超时：请确认设备上的安装弹窗。";
         });
     }
 
@@ -1475,7 +1707,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             return "未安装";
         }
         if (!shizuku.binderAlive()) {
-            return "未运行（需 host/setup.sh）";
+            return "未运行（需无线调试或 adb 启动）";
         }
         if (!shizuku.hasPermission()) {
             return "已运行 · 未授权";
