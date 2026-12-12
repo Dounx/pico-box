@@ -26,8 +26,8 @@ STRIP="$PRE/llvm-strip"
 
 OUT="$ROOT/build/app"
 DIST="$ROOT/dist"
-VERSION_NAME="0.1.0"
-VERSION_CODE=1
+VERSION_NAME="0.2.0"
+VERSION_CODE=2
 
 red()  { printf '\033[31m%s\033[0m\n' "$*"; }
 green(){ printf '\033[32m%s\033[0m\n' "$*"; }
@@ -86,12 +86,23 @@ find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
     payload/shizuku/androidx-annotation.jar
 
 # ------------------------------------------------------------------- apk --
-step "Linking APK resources/assets"
-"$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJ" \
-    --manifest app/AndroidManifest.xml \
-    --min-sdk-version 34 --target-sdk-version 36 \
-    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
-    -A "$OUT/assets"
+step "Compiling and linking APK resources/assets"
+RES_ZIP="$OUT/res.zip"
+if [ -d app/res ]; then
+    "$BT/aapt2" compile --dir app/res -o "$RES_ZIP"
+    "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJ" \
+        --manifest app/AndroidManifest.xml \
+        --min-sdk-version 34 --target-sdk-version 36 \
+        --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+        -A "$OUT/assets" \
+        "$RES_ZIP"
+else
+    "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJ" \
+        --manifest app/AndroidManifest.xml \
+        --min-sdk-version 34 --target-sdk-version 36 \
+        --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+        -A "$OUT/assets"
+fi
 
 ( cd "$OUT/dex" && zip -q -j ../unsigned.apk classes.dex )
 
