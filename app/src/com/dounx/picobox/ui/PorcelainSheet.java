@@ -146,13 +146,15 @@ public class PorcelainSheet {
         for (ActionItem item : actions) {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.VERTICAL);
-            int hp = PorcelainTheme.dp(ctx, 14f);
-            int vp = PorcelainTheme.dp(ctx, 11f);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(PorcelainTheme.dp(ctx, 56f));
+            int hp = PorcelainTheme.dp(ctx, 16f);
+            int vp = PorcelainTheme.dp(ctx, 12f);
             row.setPadding(hp, vp, hp, vp);
             row.setBackground(PorcelainTheme.roundedRect(ctx, PorcelainTheme.SURFACE_WHITE,
                     PorcelainTheme.BORDER_SUBTLE, 14f));
             row.setClickable(true);
-            SpatialTouch.bind(row, 1.015f, 0.97f);
+            SpatialTouch.bind(row, 1.022f, 0.97f);
             row.setOnClickListener(v -> {
                 dismiss();
                 if (item.onClick != null) {
@@ -180,7 +182,7 @@ public class PorcelainSheet {
 
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = PorcelainTheme.dp(ctx, 7f);
+            rlp.bottomMargin = PorcelainTheme.dp(ctx, 10f);
             list.addView(row, rlp);
         }
 
@@ -223,7 +225,7 @@ public class PorcelainSheet {
         cancel.setOnClickListener(v -> dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.rightMargin = PorcelainTheme.dp(ctx, 8f);
+        clp.rightMargin = PorcelainTheme.dp(ctx, 12f);
         btnRow.addView(cancel, clp);
 
         TextView ok = makePillButton(confirmLabel, confirmBgColor, PorcelainTheme.SURFACE_WHITE);
@@ -267,11 +269,16 @@ public class PorcelainSheet {
         TextView close = new TextView(ctx);
         close.setText(closeLabel);
         close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        close.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         close.setTextColor(PorcelainTheme.INK_SECONDARY);
-        close.setPadding(PorcelainTheme.dp(ctx, 10f), PorcelainTheme.dp(ctx, 6f),
-                PorcelainTheme.dp(ctx, 6f), PorcelainTheme.dp(ctx, 6f));
+        close.setGravity(Gravity.CENTER);
+        close.setMinHeight(PorcelainTheme.dp(ctx, 44f));
+        close.setMinWidth(PorcelainTheme.dp(ctx, 68f));
+        close.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.SURFACE_STONE, 0));
+        close.setPadding(PorcelainTheme.dp(ctx, 16f), PorcelainTheme.dp(ctx, 10f),
+                PorcelainTheme.dp(ctx, 16f), PorcelainTheme.dp(ctx, 10f));
         close.setClickable(true);
-        SpatialTouch.bind(close, 1.04f, 0.94f);
+        SpatialTouch.bind(close);
         close.setOnClickListener(v -> onClose.run());
         header.addView(close);
         return header;
@@ -280,12 +287,15 @@ public class PorcelainSheet {
     private TextView makePillButton(String text, int bg, int fg) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         tv.setTextColor(fg);
+        tv.setGravity(Gravity.CENTER);
+        tv.setMinHeight(PorcelainTheme.dp(ctx, 46f));
+        tv.setMinWidth(PorcelainTheme.dp(ctx, 92f));
         tv.setBackground(PorcelainTheme.pill(ctx, bg, 0));
-        tv.setPadding(PorcelainTheme.dp(ctx, 18f), PorcelainTheme.dp(ctx, 10f),
-                PorcelainTheme.dp(ctx, 18f), PorcelainTheme.dp(ctx, 10f));
+        tv.setPadding(PorcelainTheme.dp(ctx, 20f), PorcelainTheme.dp(ctx, 11f),
+                PorcelainTheme.dp(ctx, 20f), PorcelainTheme.dp(ctx, 11f));
         tv.setClickable(true);
         SpatialTouch.bind(tv);
         return tv;

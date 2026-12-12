@@ -40,42 +40,47 @@ public final class PorcelainNavBar extends FrameLayout {
         row.setDefaultFocusHighlightEnabled(false);
 
         String[] names = {"主控", "终端", "日志"};
-        int hPad = PorcelainTheme.dp(context, 14f);
-        int vPad = PorcelainTheme.dp(context, 10f);
+        int hPad = PorcelainTheme.dp(context, 18f);
+        int vPad = PorcelainTheme.dp(context, 12f);
 
         View dot = null;
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             FrameLayout slot = new FrameLayout(context);
             slot.setDefaultFocusHighlightEnabled(false);
+            slot.setMinimumWidth(PorcelainTheme.dp(context, 78f));
+            slot.setMinimumHeight(PorcelainTheme.dp(context, 48f));
             slot.setClickable(true);
-            SpatialTouch.bind(slot, 1.03f, 0.95f);
+            SpatialTouch.bind(slot, 1.045f, 0.95f);
             slot.setOnClickListener(v -> selectTab(idx, true));
 
             TextView tv = new TextView(context);
             tv.setText(names[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             tv.setPadding(hPad, vPad, hPad, vPad);
             tv.setGravity(Gravity.CENTER);
             tv.setDefaultFocusHighlightEnabled(false);
-            slot.addView(tv, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            LayoutParams tvLp = new LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            tvLp.gravity = Gravity.CENTER;
+            slot.addView(tv, tvLp);
             labels[i] = tv;
 
             if (i == 2) {
                 dot = new View(context);
                 dot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
                 dot.setVisibility(View.GONE);
-                int ds = PorcelainTheme.dp(context, 5f);
+                int ds = PorcelainTheme.dp(context, 6f);
                 LayoutParams dlp = new LayoutParams(ds, ds);
                 dlp.gravity = Gravity.TOP | Gravity.END;
-                dlp.topMargin = PorcelainTheme.dp(context, 8f);
-                dlp.rightMargin = PorcelainTheme.dp(context, 6f);
+                dlp.topMargin = PorcelainTheme.dp(context, 10f);
+                dlp.rightMargin = PorcelainTheme.dp(context, 10f);
                 slot.addView(dot, dlp);
             }
 
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            int gap = PorcelainTheme.dp(context, 6f);
+            int gap = PorcelainTheme.dp(context, 10f);
             slp.setMargins(gap, 0, gap, 0);
             row.addView(slot, slp);
         }

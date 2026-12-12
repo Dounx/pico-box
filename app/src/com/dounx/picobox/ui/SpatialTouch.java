@@ -2,6 +2,9 @@
 package com.dounx.picobox.ui;
 
 import android.animation.TimeInterpolator;
+import android.content.Context;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,9 +12,11 @@ import android.view.animation.OvershootInterpolator;
 import android.view.animation.PathInterpolator;
 
 /**
- * Spatial VR raycast hover and tactile press micro-interactions.
- * Explicitly disables Android's default gray focus/hover highlight rectangle
- * that causes muddy overlays in PICO OS 6 floating windows.
+ * Spatial VR eye-tracking gaze hover and hand-pinch micro-interactions.
+ *
+ * <p>Provides an unmistakable celadon-jade focus ring, elevation lift, and
+ * tactile scale feedback so users at 1.75m can confirm gaze lock before
+ * pinching, while suppressing Android's default gray focus rectangle.</p>
  */
 public final class SpatialTouch {
 
@@ -37,9 +42,9 @@ public final class SpatialTouch {
         }
     }
 
-    /** Attach smooth PICO raycast hover lift + damped tactile press to any clickable View. */
+    /** Attach PICO eye-gaze hover halo + lift + damped pinch press to any clickable View. */
     public static void bind(View view) {
-        bind(view, 1.022f, 0.962f);
+        bind(view, 1.042f, 0.955f);
     }
 
     public static void bind(View view, float hoverScale, float pressScale) {
@@ -48,6 +53,9 @@ public final class SpatialTouch {
 
         final boolean[] hovering = {false};
         final boolean[] pressing = {false};
+        final Drawable[] hoverHalo = {null};
+        final float liftZ = PorcelainTheme.dpF(view.getContext(), 5f);
+        final float pressZ = PorcelainTheme.dpF(view.getContext(), 1f);
 
         view.setOnHoverListener((v, event) -> {
             if (!v.isEnabled()) {
@@ -56,23 +64,30 @@ public final class SpatialTouch {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_HOVER_ENTER) {
                 hovering[0] = true;
+                if (hoverHalo[0] == null) {
+                    hoverHalo[0] = createGazeHalo(v);
+                }
+                v.setForeground(hoverHalo[0]);
                 if (!pressing[0]) {
                     v.animate().cancel();
                     v.animate()
                             .scaleX(hoverScale)
                             .scaleY(hoverScale)
-                            .setDuration(150)
+                            .translationZ(liftZ)
+                            .setDuration(140)
                             .setInterpolator(EASE_OUT_EXPO)
                             .start();
                 }
             } else if (action == MotionEvent.ACTION_HOVER_EXIT) {
                 hovering[0] = false;
+                v.setForeground(null);
                 if (!pressing[0]) {
                     v.animate().cancel();
                     v.animate()
                             .scaleX(1f)
                             .scaleY(1f)
-                            .setDuration(190)
+                            .translationZ(0f)
+                            .setDuration(180)
                             .setInterpolator(EASE_OUT_EXPO)
                             .start();
                 }
@@ -91,22 +106,43 @@ public final class SpatialTouch {
                 v.animate()
                         .scaleX(pressScale)
                         .scaleY(pressScale)
-                        .setDuration(85)
+                        .translationZ(pressZ)
+                        .setDuration(80)
                         .setInterpolator(EASE_OUT_EXPO)
                         .start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 pressing[0] = false;
                 float target = hovering[0] ? hoverScale : 1f;
+                float targetZ = hovering[0] ? liftZ : 0f;
                 v.animate().cancel();
                 v.animate()
                         .scaleX(target)
                         .scaleY(target)
-                        .setDuration(240)
+                        .translationZ(targetZ)
+                        .setDuration(220)
                         .setInterpolator(SPRING_REBOUND)
                         .start();
             }
             return false;
         });
+    }
+
+    private static Drawable createGazeHalo(View view) {
+        Context ctx = view.getContext();
+        float radiusPx = PorcelainTheme.dpF(ctx, 14f);
+        Drawable bg = view.getBackground();
+        if (bg instanceof GradientDrawable) {
+            float r = ((GradientDrawable) bg).getCornerRadius();
+            if (r > 0f) {
+                radiusPx = r;
+            }
+        }
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(PorcelainTheme.withAlpha(PorcelainTheme.JADE, 0.08f));
+        d.setCornerRadius(radiusPx);
+        d.setStroke(Math.max(2, PorcelainTheme.dp(ctx, 2f)),
+                PorcelainTheme.withAlpha(PorcelainTheme.JADE, 0.72f));
+        return d;
     }
 
     /** Crisp vertical-lift reveal when switching tab panes. */
