@@ -6,7 +6,7 @@
 #   ./build.sh            build dist/PicoBox.apk
 #   ./build.sh clean      remove build outputs
 #
-# Requirements (macOS, already present in the reference environment):
+# Requirements (macOS / Linux):
 #   - Android SDK build-tools 36.1.0 (aapt2, aidl, d8, zipalign, apksigner)
 #   - Android platform android-36 (android.jar)
 #   - Android NDK (28.2.13676358 by default, override with NDK=...)
@@ -16,18 +16,36 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(pwd)
 
-SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+case "$(uname -s)" in
+    Darwin)
+        DEFAULT_SDK="$HOME/Library/Android/sdk"
+        NDK_HOST_TAG="darwin-x86_64"
+        ;;
+    Linux)
+        DEFAULT_SDK="$HOME/Android/Sdk"
+        NDK_HOST_TAG="linux-x86_64"
+        ;;
+    *)
+        DEFAULT_SDK="$HOME/Android/Sdk"
+        NDK_HOST_TAG=""
+        ;;
+esac
+
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$DEFAULT_SDK}}"
 BT="${BUILD_TOOLS:-$SDK/build-tools/36.1.0}"
 AJ="${ANDROID_JAR:-$SDK/platforms/android-36/android.jar}"
 NDK="${NDK:-$SDK/ndk/28.2.13676358}"
-PRE="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+PRE="${NDK_PREBUILT_BIN:-$NDK/toolchains/llvm/prebuilt/$NDK_HOST_TAG/bin}"
+if [ ! -d "$PRE" ]; then
+    PRE=$(find "$NDK/toolchains/llvm/prebuilt" -maxdepth 2 -type d -name bin 2>/dev/null | head -n 1 || true)
+fi
 CC="$PRE/aarch64-linux-android24-clang"
 STRIP="$PRE/llvm-strip"
 
 OUT="$ROOT/build/app"
 DIST="$ROOT/dist"
-VERSION_NAME="0.2.0"
-VERSION_CODE=2
+VERSION_NAME="${VERSION_NAME:-0.2.0}"
+VERSION_CODE="${VERSION_CODE:-2}"
 
 red()  { printf '\033[31m%s\033[0m\n' "$*"; }
 green(){ printf '\033[32m%s\033[0m\n' "$*"; }
@@ -109,19 +127,27 @@ fi
 step "Aligning and signing"
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-KS="$HOME/.android/debug.keystore"
+KS="${KEYSTORE:-$HOME/.android/debug.keystore}"
+KS_PASS="${KEYSTORE_PASS:-android}"
+KEY_PASS="${KEY_PASS:-android}"
+KEY_ALIAS="${KEY_ALIAS:-androiddebugkey}"
 if [ ! -f "$KS" ]; then
     mkdir -p "$(dirname "$KS")"
-    keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
-        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+    keytool -genkeypair -v -keystore "$KS" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+        -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
         -dname "CN=Android Debug,O=Android,C=US" >/dev/null
 fi
 mkdir -p "$DIST"
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+"$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+    --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
     --out "$DIST/PicoBox.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify --print-certs "$DIST/PicoBox.apk" | head -3
+"$BT/apksigner" verify --print-certs "$DIST/PicoBox.apk"
 
 step "Result"
 ls -lh "$DIST/PicoBox.apk"
-shasum -a 256 "$DIST/PicoBox.apk" | sed 's/^/sha256 /'
+if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$DIST/PicoBox.apk" | sed 's/^/sha256 /'
+else
+    sha256sum "$DIST/PicoBox.apk" | sed 's/^/sha256 /'
+fi
 green "done: $DIST/PicoBox.apk"

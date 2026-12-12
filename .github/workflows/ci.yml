@@ -1,0 +1,160 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_COMPILE_SDK: "36"
+  ANDROID_BUILD_TOOLS: "36.1.0"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+
+jobs:
+  lint:
+    name: Lint & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check shell scripts
+        run: |
+          bash -n build.sh host/setup.sh host/picobox.sh tools/regenerate-payload.sh
+          shellcheck -S error build.sh host/setup.sh host/picobox.sh tools/regenerate-payload.sh
+
+      - name: Check Python scripts
+        run: |
+          python3 -m py_compile tools/gen-ko-syms.py
+
+      - name: Validate payload integrity
+        run: |
+          python3 -m json.tool payload/profile.json > /dev/null
+          file payload/exp | grep -q 'ARM aarch64'
+          python3 - <<'PY'
+          from pathlib import Path
+
+          lines = Path("payload/ko-syms.txt").read_text(encoding="utf-8").splitlines()
+          headers = {}
+          syms = []
+          for line in lines:
+              if line.startswith("# "):
+                  k, _, v = line[2:].partition(":")
+                  headers[k.strip()] = v.strip()
+              elif line.strip():
+                  syms.append(line)
+
+          assert headers.get("format") == "1", f"unexpected format: {headers}"
+          assert headers.get("kernel_release"), "missing kernel_release"
+          expected = int(headers["symbol_count"])
+          assert len(syms) == expected, f"symbol_count={expected} != actual={len(syms)}"
+          print(f"ko-syms.txt OK: release={headers['kernel_release']} symbols={len(syms)}")
+          PY
+
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK components & NDK
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+
+      - name: Build PicoBox APK
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ANDROID_HOME="$SDK" \
+          BUILD_TOOLS="$SDK/build-tools/${ANDROID_BUILD_TOOLS}" \
+          ANDROID_JAR="$SDK/platforms/android-${ANDROID_COMPILE_SDK}/android.jar" \
+          NDK="$SDK/ndk/${ANDROID_NDK_VERSION}" \
+          ./build.sh
+
+      - name: Verify APK & native binary
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT="$SDK/build-tools/${ANDROID_BUILD_TOOLS}"
+
+          file build/app/assets/pbd
+          file build/app/assets/pbd | grep -q 'ARM aarch64'
+          file build/app/assets/pbd | grep -q 'statically linked'
+
+          "$BT/apksigner" verify --verbose --print-certs dist/PicoBox.apk
+
+          BADGING=$("$BT/aapt2" dump badging dist/PicoBox.apk)
+          echo "$BADGING" | head -n 5
+          echo "$BADGING" | grep -q "name='com.dounx.picobox'"
+          echo "$BADGING" | grep -q "minSdkVersion:'34'"
+          echo "$BADGING" | grep -q "targetSdkVersion:'36'"
+
+          CONTENTS=$(unzip -Z1 dist/PicoBox.apk)
+          for entry in classes.dex assets/pbd assets/exp assets/profile.json assets/ko-syms.txt assets/kernelsu.apk assets/shizuku.apk; do
+            echo "$CONTENTS" | grep -qx "$entry" || { echo "Missing APK entry: $entry"; exit 1; }
+          done
+
+          ( cd dist && sha256sum PicoBox.apk > PicoBox.apk.sha256 )
+          cat dist/PicoBox.apk.sha256
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PicoBox-apk
+          path: |
+            dist/PicoBox.apk
+            dist/PicoBox.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish Release
+    needs: [lint, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: PicoBox-apk
+          path: dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/PicoBox.apk \
+            dist/PicoBox.apk.sha256 \
+            --title "PicoBox ${GITHUB_REF_NAME}" \
+            --generate-notes
