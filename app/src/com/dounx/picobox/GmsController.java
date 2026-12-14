@@ -362,26 +362,6 @@ public class GmsController {
         return ksuExec(shell, script, 20);
     }
 
-    /**
-     * Uninstall any /data/app update of com.google.android.gms (e.g. 26.x)
-     * so it reverts to our mounted /product/priv-app 25.38.30 version,
-     * fixing the "Checking info" hang on new Google account sign-ins.
-     */
-    public static String revertGmsUpdate(ShizukuShell shell) throws Exception {
-        if (!RootController.isKsuActive(shell)) {
-            throw new IllegalStateException("需要 KernelSU (su) 权限。");
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append("pm uninstall ").append(GMS_PKG).append(" 2>&1 || true\n");
-        for (String p : GMS_RUNTIME_PERMS) {
-            sb.append("pm grant ").append(GMS_PKG).append(" ").append(p).append(" 2>/dev/null || true\n");
-        }
-        sb.append("am force-stop ").append(PLAY_PKG).append(" 2>/dev/null || true\n");
-        sb.append("pm path ").append(GMS_PKG).append("\n");
-        sb.append("dumpsys package ").append(GMS_PKG).append(" | grep -m1 versionName= || true\n");
-        return ksuExec(shell, sb.toString(), 40);
-    }
-
     public static String disableMounts(ShizukuShell shell) throws Exception {
         if (!RootController.isKsuActive(shell)) {
             throw new IllegalStateException("需要 KernelSU (su) 权限。");

@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -1189,7 +1190,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 0, this::showShizukuSheet));
         items.add(new PorcelainSheet.ActionItem(
                 "Google 框架 (GMS)",
-                gmsMounted ? "已启用 · 管理权限、回退版本或打开 Play 商店"
+                gmsMounted ? "已启用 · 管理权限、打开 Play 商店或卸载挂载"
                         : (gmsStaged ? "本地镜像已缓存 · 点击一键挂载并软重启"
                         : (ksuActive ? "一键下载并安装 MindTheGapps 16.0（免脚本）"
                         : "需先一键启用 KernelSU")),
@@ -1259,8 +1260,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     "补授 GMS 运行时权限", "授予蓝牙扫描/相机/定位等权限（修复通行密钥扫码等，无需重启）",
                     PorcelainTheme.JADE_DARK, this::grantGmsPermissions));
             items.add(new PorcelainSheet.ActionItem(
-                    "回退 GMS 至 25.38.30", "卸载 26.x 后台更新，修复新账号登录卡在「正在核对信息」",
-                    PorcelainTheme.AMBER_DARK, this::revertGmsUpdate));
+                    "登录卡在「正在核对信息」？", "登录新 Google 账号卡住时，需先在系统设置中关闭设备 PIN 锁屏",
+                    PorcelainTheme.AMBER_DARK, this::showGmsPinTip));
             items.add(new PorcelainSheet.ActionItem(
                     "卸载本次挂载", "取消 /product 绑定挂载（彻底恢复原厂建议重启设备）",
                     PorcelainTheme.INK_SECONDARY, this::disableGmsMounts));
@@ -1284,14 +1285,23 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private void confirmEnableGms() {
         String title = gmsStaged ? "启用 Google 框架？" : "下载并安装 Google 框架？";
         String body = gmsStaged
-                ? "将从本地缓存镜像挂载到 /product 并执行框架软重启（约 15 秒，屏幕会短暂闪动后自动打开 Play 商店）。\n不写系统分区，重启设备自动恢复干净状态。"
-                : "首次安装会从 GitHub 下载官方 Android 16 MindTheGapps（约 500 MB，需头显可访问 GitHub），构建 /product 镜像并执行框架软重启。\n本地缓存后，以后每次重启仅需 15 秒一键启用。";
+                ? "将从本地缓存镜像挂载到 /product 并执行框架软重启（约 15 秒，屏幕会短暂闪动后自动打开 Play 商店）。\n不写系统分区，重启设备自动恢复干净状态。\n\n提示：若登录新 Google 账号卡在「正在核对信息」，请先关闭设备 PIN 锁屏。"
+                : "首次安装会从 GitHub 下载官方 Android 16 MindTheGapps（约 500 MB，需头显可访问 GitHub），构建 /product 镜像并执行框架软重启。\n本地缓存后，以后每次重启仅需 15 秒一键启用。\n\n提示：若登录新 Google 账号卡在「正在核对信息」，请先关闭设备 PIN 锁屏。";
         sheet.showConfirm(
                 title,
                 body,
                 gmsStaged ? "立即启用" : "开始安装",
                 PorcelainTheme.JADE,
                 this::installOrEnableGms);
+    }
+
+    private void showGmsPinTip() {
+        sheet.showConfirm(
+                "登录卡在「正在核对信息」？",
+                "在 PICO OS 6 上，若头显设置了设备 PIN 锁屏，添加新 Google 账号时会在「正在核对信息」阶段拉起锁屏凭据校验而卡住。\n\n请先在系统设置中关闭设备 PIN 锁屏，完成登录后再按需重新开启。",
+                "打开系统设置",
+                PorcelainTheme.JADE,
+                this::openSystemSettings);
     }
 
     private void confirmCleanGmsCache() {
@@ -1802,10 +1812,23 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }, () -> showToast("GMS 权限与策略已刷新"));
     }
 
-    private void revertGmsUpdate() {
-        runAsync("回退 GMS 至 25.38.30", "正在回退 GMS 版本…",
-                () -> GmsController.revertGmsUpdate(shizuku),
-                () -> showToast("已回退至 GMS 25.38.30"));
+    private void openSystemSettings() {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage("com.picovr.settings");
+            if (launch == null) {
+                launch = new Intent(Settings.ACTION_SECURITY_SETTINGS);
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+        } catch (Throwable t) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fallback);
+            } catch (Throwable t2) {
+                showToast("无法打开系统设置: " + t2.getMessage());
+            }
+        }
     }
 
     private void disableGmsMounts() {
