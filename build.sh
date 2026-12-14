@@ -44,8 +44,19 @@ STRIP="$PRE/llvm-strip"
 
 OUT="$ROOT/build/app"
 DIST="$ROOT/dist"
+GIT_SHA="${GIT_SHA:-$(git rev-parse --short=7 HEAD 2>/dev/null || true)}"
+GIT_COMMIT_COUNT="${GIT_COMMIT_COUNT:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
+BUILD_CHANNEL="${BUILD_CHANNEL:-local}"
+BUILD_TIME="${BUILD_TIME:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"
+UPDATE_REPO="${UPDATE_REPO:-Dounx/pico-box}"
 VERSION_NAME="${VERSION_NAME:-0.2.0}"
-VERSION_CODE="${VERSION_CODE:-2}"
+if [ -z "${VERSION_CODE:-}" ]; then
+    if [[ "$GIT_COMMIT_COUNT" =~ ^[0-9]+$ ]] && [ "$GIT_COMMIT_COUNT" -gt 0 ]; then
+        VERSION_CODE=$((GIT_COMMIT_COUNT * 10))
+    else
+        VERSION_CODE=2
+    fi
+fi
 
 red()  { printf '\033[31m%s\033[0m\n' "$*"; }
 green(){ printf '\033[32m%s\033[0m\n' "$*"; }
@@ -85,6 +96,33 @@ ls -l "$OUT/assets/"
 step "Compiling AIDL"
 "$BT/aidl" -I app/src -o "$OUT/gen" app/src/com/dounx/picobox/IPicoShell.aidl
 
+# ------------------------------------------------------------- BuildInfo --
+step "Generating BuildInfo ($VERSION_NAME / $VERSION_CODE / $BUILD_CHANNEL)"
+java_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '%s' "$s"
+}
+mkdir -p "$OUT/gen/com/dounx/picobox"
+cat > "$OUT/gen/com/dounx/picobox/BuildInfo.java" <<EOF
+// SPDX-License-Identifier: GPL-2.0-only
+package com.dounx.picobox;
+
+/** Generated at build time by build.sh. */
+public final class BuildInfo {
+    public static final String VERSION_NAME = "$(java_escape "$VERSION_NAME")";
+    public static final int VERSION_CODE = $VERSION_CODE;
+    public static final String CHANNEL = "$(java_escape "$BUILD_CHANNEL")";
+    public static final String GIT_SHA = "$(java_escape "$GIT_SHA")";
+    public static final String BUILD_TIME = "$(java_escape "$BUILD_TIME")";
+    public static final String REPO = "$(java_escape "$UPDATE_REPO")";
+
+    private BuildInfo() {
+    }
+}
+EOF
+
 # ------------------------------------------------------------- javac/d8 --
 step "Compiling Java"
 SZ_CP="$AJ:$ROOT/payload/shizuku/shizuku-provider.jar:$ROOT/payload/shizuku/shizuku-aidl.jar:$ROOT/payload/shizuku/androidx-annotation.jar"
@@ -111,14 +149,14 @@ if [ -d app/res ]; then
     "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJ" \
         --manifest app/AndroidManifest.xml \
         --min-sdk-version 34 --target-sdk-version 36 \
-        --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+        --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version \
         -A "$OUT/assets" \
         "$RES_ZIP"
 else
     "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJ" \
         --manifest app/AndroidManifest.xml \
         --min-sdk-version 34 --target-sdk-version 36 \
-        --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+        --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version \
         -A "$OUT/assets"
 fi
 

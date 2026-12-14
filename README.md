@@ -121,6 +121,26 @@ vmlinux/BTF/config 推导的；ko-syms 是从 vmlinux 符号表解析 KernelSU L
 
 > 升级系统前请先确认新固件的内核版本；`profile` 只对生成它的那个 `uname -r` 有效。
 
+## 应用内自动升级（稳定版 / 最新版）
+
+PicoBox 内置双通道 OTA 自更新（右上角 `⋯ → 检查更新与通道`，启动时默认自动静默检测）：
+
+- **稳定版（`stable`）**：跟随仓库 `v*` 正式标签发布的 GitHub Release（`/releases/latest/download/update.json`），稳定可靠，推荐日常使用；
+- **最新版（`latest`）**：跟随 `main` 分支每次 CI 构建自动更新的滚动预发布版本（`latest-build` tag，`/releases/download/latest-build/update.json`），适合第一时间体验新功能。
+
+下载前自动流式校验 **SHA-256** 与包名；若当前已连接 Shizuku，更新会通过 shell 通道静默覆盖安装（也支持从最新版降级回稳定版）并自动重启 PicoBox，否则调起系统安装器完成确认安装。
+
+### CI 持久签名配置（推荐）
+
+Android 要求覆盖升级的新旧 APK 使用同一签名密钥。请在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置以下 Secrets（未配置时 CI 会回退到临时 debug keystore，跨 CI 构建无法直接覆盖安装）：
+
+| Secret | 说明 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | 签名 keystore 文件的 Base64 编码（`base64 -i release.keystore \| tr -d '\n'`） |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore 密码 |
+| `ANDROID_KEY_ALIAS` | 密钥别名（默认 `picobox`） |
+| `ANDROID_KEY_PASSWORD` | 密钥密码（留空则复用 `ANDROID_KEYSTORE_PASSWORD`） |
+
 ## 排障
 
 | 现象 | 处理 |

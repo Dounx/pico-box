@@ -38,7 +38,7 @@ jobs:
 
       - name: Check Python scripts
         run: |
-          python3 -m py_compile tools/gen-ko-syms.py
+          python3 -m py_compile tools/gen-ko-syms.py tools/gen-update-manifest.py
 
       - name: Validate payload integrity
         run: |
@@ -67,9 +67,17 @@ jobs:
   build:
     name: Build APK
     runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      channel: ${{ steps.meta.outputs.channel }}
+      tag: ${{ steps.meta.outputs.tag }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -91,8 +99,86 @@ jobs:
             "build-tools;${ANDROID_BUILD_TOOLS}" \
             "ndk;${ANDROID_NDK_VERSION}"
 
-      - name: Build PicoBox APK
+      - name: Compute build metadata
+        id: meta
         run: |
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          COMMIT_COUNT=$(git rev-list --count HEAD)
+          BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          MANIFEST_VER=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' app/AndroidManifest.xml | head -n 1)
+          MANIFEST_VER="${MANIFEST_VER:-0.2.0}"
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${TAG#v}"
+            if [[ "${TAG}" == *-* ]]; then
+              CHANNEL="prerelease"
+              IS_PRERELEASE="true"
+              VERSION_CODE=$((COMMIT_COUNT * 10))
+            else
+              CHANNEL="stable"
+              IS_PRERELEASE="false"
+              VERSION_CODE=$((COMMIT_COUNT * 10 + 1))
+            fi
+          else
+            BASE_TAG=$(git describe --tags --abbrev=0 --match "v*" 2>/dev/null || true)
+            BASE_VER="${BASE_TAG#v}"
+            BASE_VER="${BASE_VER:-$MANIFEST_VER}"
+            VERSION_CODE=$((COMMIT_COUNT * 10))
+            IS_PRERELEASE="true"
+            if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+              TAG="latest-build"
+              CHANNEL="latest"
+              VERSION_NAME="${BASE_VER}-latest.${COMMIT_COUNT}.${SHORT_SHA}"
+            else
+              TAG="pr"
+              CHANNEL="pr"
+              VERSION_NAME="${BASE_VER}-pr.${COMMIT_COUNT}.${SHORT_SHA}"
+            fi
+          fi
+
+          {
+            echo "short_sha=${SHORT_SHA}"
+            echo "commit_count=${COMMIT_COUNT}"
+            echo "build_time=${BUILD_TIME}"
+            echo "tag=${TAG}"
+            echo "channel=${CHANNEL}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "version_name=${VERSION_NAME}"
+            echo "version_code=${VERSION_CODE}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Build metadata: channel=${CHANNEL} tag=${TAG} version=${VERSION_NAME} (${VERSION_CODE}) sha=${SHORT_SHA}"
+
+      - name: Build PicoBox APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          BUILD_CHANNEL: ${{ steps.meta.outputs.channel }}
+          GIT_SHA: ${{ steps.meta.outputs.short_sha }}
+          BUILD_TIME: ${{ steps.meta.outputs.build_time }}
+          UPDATE_REPO: ${{ github.repository }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/picobox-release.keystore"
+          cleanup() { rm -f "$KS_PATH"; }
+          trap cleanup EXIT
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$KS_PATH"
+            export KEYSTORE="$KS_PATH"
+            export KEYSTORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-android}"
+            export KEY_ALIAS="${ANDROID_KEY_ALIAS:-picobox}"
+            export KEY_PASS="${ANDROID_KEY_PASSWORD:-$KEYSTORE_PASS}"
+            echo "Signing with persistent release keystore from repository secrets."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured; using an ephemeral debug keystore. Configure signing secrets to enable seamless in-place OTA updates across CI builds."
+          fi
+
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ANDROID_HOME="$SDK" \
           BUILD_TOOLS="$SDK/build-tools/${ANDROID_BUILD_TOOLS}" \
@@ -100,7 +186,14 @@ jobs:
           NDK="$SDK/ndk/${ANDROID_NDK_VERSION}" \
           ./build.sh
 
-      - name: Verify APK & native binary
+      - name: Verify APK, native binary & update manifest
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          BUILD_CHANNEL: ${{ steps.meta.outputs.channel }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          GIT_SHA: ${{ steps.meta.outputs.short_sha }}
+          BUILD_TIME: ${{ steps.meta.outputs.build_time }}
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BT="$SDK/build-tools/${ANDROID_BUILD_TOOLS}"
@@ -114,6 +207,8 @@ jobs:
           BADGING=$("$BT/aapt2" dump badging dist/PicoBox.apk)
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -q "name='com.dounx.picobox'"
+          echo "$BADGING" | grep -q "versionCode='${VERSION_CODE}'"
+          echo "$BADGING" | grep -q "versionName='${VERSION_NAME}'"
           echo "$BADGING" | grep -q "minSdkVersion:'34'"
           echo "$BADGING" | grep -q "targetSdkVersion:'36'"
 
@@ -125,6 +220,31 @@ jobs:
           ( cd dist && sha256sum PicoBox.apk > PicoBox.apk.sha256 )
           cat dist/PicoBox.apk.sha256
 
+          python3 tools/gen-update-manifest.py \
+            --channel "${BUILD_CHANNEL}" \
+            --tag "${RELEASE_TAG}" \
+            --version-name "${VERSION_NAME}" \
+            --version-code "${VERSION_CODE}" \
+            --commit "${GIT_SHA}" \
+            --published-at "${BUILD_TIME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --apk dist/PicoBox.apk \
+            --out dist/update.json \
+            --notes-out dist/release-notes.md
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          manifest = json.loads(Path("dist/update.json").read_text(encoding="utf-8"))
+          sha_line = Path("dist/PicoBox.apk.sha256").read_text(encoding="utf-8").strip().split()[0]
+          assert manifest["schema"] == 1
+          assert manifest["sha256"] == sha_line
+          assert manifest["apkSize"] == Path("dist/PicoBox.apk").stat().st_size
+          assert manifest["versionCode"] > 0
+          print("update.json validated:", manifest["channel"], manifest["tag"], manifest["versionName"])
+          PY
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -132,11 +252,13 @@ jobs:
           path: |
             dist/PicoBox.apk
             dist/PicoBox.apk.sha256
+            dist/update.json
+            dist/release-notes.md
           if-no-files-found: error
           retention-days: 30
 
-  release:
-    name: Publish Release
+  release-stable:
+    name: Publish Stable Release
     needs: [lint, build]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -149,12 +271,81 @@ jobs:
           name: PicoBox-apk
           path: dist
 
-      - name: Create GitHub Release
+      - name: Publish tagged GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            dist/PicoBox.apk \
-            dist/PicoBox.apk.sha256 \
-            --title "PicoBox ${GITHUB_REF_NAME}" \
-            --generate-notes
+          EXTRA_FLAGS=()
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            EXTRA_FLAGS+=(--prerelease)
+          else
+            EXTRA_FLAGS+=(--latest)
+          fi
+
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" \
+              dist/PicoBox.apk \
+              dist/PicoBox.apk.sha256 \
+              dist/update.json \
+              --clobber
+            gh release edit "${GITHUB_REF_NAME}" \
+              --title "PicoBox ${GITHUB_REF_NAME}" \
+              --notes-file dist/release-notes.md \
+              "${EXTRA_FLAGS[@]}"
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              dist/PicoBox.apk \
+              dist/PicoBox.apk.sha256 \
+              dist/update.json \
+              --title "PicoBox ${GITHUB_REF_NAME}" \
+              --notes-file dist/release-notes.md \
+              "${EXTRA_FLAGS[@]}"
+          fi
+
+  release-latest:
+    name: Publish Latest Channel Release
+    needs: [lint, build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: PicoBox-apk
+          path: dist
+
+      - name: Update rolling latest-build tag & pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          git tag -f latest-build "${GITHUB_SHA}"
+          git push -f origin refs/tags/latest-build
+
+          if gh release view latest-build >/dev/null 2>&1; then
+            gh release upload latest-build \
+              dist/PicoBox.apk \
+              dist/PicoBox.apk.sha256 \
+              dist/update.json \
+              --clobber
+            gh release edit latest-build \
+              --title "PicoBox Latest (${VERSION_NAME})" \
+              --notes-file dist/release-notes.md \
+              --prerelease
+          else
+            gh release create latest-build \
+              dist/PicoBox.apk \
+              dist/PicoBox.apk.sha256 \
+              dist/update.json \
+              --title "PicoBox Latest (${VERSION_NAME})" \
+              --notes-file dist/release-notes.md \
+              --prerelease
+          fi

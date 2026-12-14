@@ -45,6 +45,7 @@ import com.dounx.picobox.ui.PorcelainSheet;
 import com.dounx.picobox.ui.PorcelainTheme;
 import com.dounx.picobox.ui.SetupChecklistView;
 import com.dounx.picobox.ui.SpatialTouch;
+import com.dounx.picobox.ui.UpdateSheet;
 import com.dounx.picobox.ui.WirelessAdbSheet;
 
 import java.io.File;
@@ -68,7 +69,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     private static final String TAG = "PicoBox";
-    private static final String VERSION = "0.2.0";
     private static final String PREFS_NAME = "picobox_prefs";
     private static final String KEY_ONBOARDING_DONE = "onboarding_v1_done";
 
@@ -79,20 +79,24 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService statusWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateCheckWorker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy = new AtomicBoolean(false);
 
     private ShizukuShell shizuku;
     private PorcelainSheet sheet;
     private OnboardingSheet onboardingSheet;
     private WirelessAdbSheet wirelessAdbSheet;
+    private UpdateSheet updateSheet;
 
     // Root & navigation views
     private FrameLayout rootOverlayHost;
     private View headerDot;
+    private TextView updateBadgePill;
     private PorcelainNavBar navBar;
     private View[] tabPanes = new View[3];
     private TextView toastPill;
     private Runnable hideToastTask;
+    private UpdateController.CheckResult lastUpdateCheck;
 
     // Home tab views
     private LinearLayout homeLayout;
@@ -160,14 +164,20 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         shizuku.addListener(this);
         shizuku.start();
 
-        appendLog("PicoBox " + VERSION + " 启动。设备: " + Build.MODEL + " / " + Build.DEVICE, 0);
+        appendLog("PicoBox " + UpdateController.currentVersionDisplay(this)
+                + " 启动。设备: " + Build.MODEL + " / " + Build.DEVICE, 0);
         appendLog("临时 Root 与 KernelSU 仅在本 boot 内存态有效，重启自动恢复。", 0);
+
+        updateCheckWorker.execute(() -> UpdateController.cleanStaleDownloads(this));
 
         refreshStatus();
         boolean hasExternalCmd = hasIntentCommand(getIntent());
         handleIntentCommand(getIntent());
         if (!hasExternalCmd && shouldShowFirstRunOnboarding()) {
             ui.postDelayed(() -> showOnboarding(), 320);
+        }
+        if (!hasExternalCmd && UpdateController.isAutoCheckEnabled(this)) {
+            ui.postDelayed(this::checkForUpdatesSilently, 1600);
         }
     }
 
@@ -209,6 +219,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (updateSheet != null && updateSheet.isShowing()) {
+            updateSheet.dismiss();
+            return;
+        }
         if (wirelessAdbSheet != null && wirelessAdbSheet.isShowing()) {
             wirelessAdbSheet.dismiss();
             return;
@@ -231,6 +245,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        if (updateSheet != null) {
+            updateSheet.destroy();
+        }
         if (wirelessAdbSheet != null) {
             wirelessAdbSheet.destroy();
         }
@@ -243,6 +260,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
         worker.shutdownNow();
         statusWorker.shutdownNow();
+        updateCheckWorker.shutdownNow();
         super.onDestroy();
     }
 
@@ -322,6 +340,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     break;
                 case "status":
                     refreshStatus();
+                    break;
+                case "update":
+                    showUpdateSheet();
                     break;
                 default:
                     appendLog("未知外部指令: " + cmd, -1);
@@ -470,6 +491,28 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 markOnboardingSeen();
             }
         });
+        updateSheet = new UpdateSheet(this, rootOverlayHost, new UpdateSheet.Callbacks() {
+            @Override
+            public ShizukuShell getShizukuShell() {
+                return shizuku;
+            }
+
+            @Override
+            public void onCheckCompleted(UpdateController.CheckResult result) {
+                lastUpdateCheck = result;
+                renderUpdateBadge();
+            }
+
+            @Override
+            public void onLog(String message, int level) {
+                appendLog(message, level);
+            }
+
+            @Override
+            public void onToast(String message) {
+                showToast(message);
+            }
+        });
 
         rootOverlayHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
             if ((r - l) != (or2 - ol) || (b - t) != (ob - ot)) {
@@ -528,6 +571,26 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         // Spacer
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        // Update available pill (visible only when a newer release is detected)
+        updateBadgePill = new TextView(this);
+        updateBadgePill.setText("↑ 新版本");
+        updateBadgePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        updateBadgePill.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        updateBadgePill.setTextColor(PorcelainTheme.JADE_DARK);
+        updateBadgePill.setGravity(Gravity.CENTER);
+        updateBadgePill.setMinHeight(dp(44));
+        updateBadgePill.setBackground(PorcelainTheme.pill(
+                this, PorcelainTheme.JADE_TINT_BOT, 0x33158F65));
+        updateBadgePill.setPadding(dp(14), dp(8), dp(14), dp(8));
+        updateBadgePill.setClickable(true);
+        updateBadgePill.setVisibility(View.GONE);
+        SpatialTouch.bind(updateBadgePill);
+        updateBadgePill.setOnClickListener(v -> showUpdateSheet());
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ulp.rightMargin = dp(8);
+        bar.addView(updateBadgePill, ulp);
 
         // Device pill (also opens telemetry sheet)
         TextView devChip = new TextView(this);
@@ -1136,6 +1199,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     private void showDeviceInfoSheet() {
         List<PorcelainSheet.RowItem> rows = new ArrayList<>();
+        rows.add(new PorcelainSheet.RowItem("PicoBox", UpdateController.currentVersionDisplay(this), 0));
+        rows.add(new PorcelainSheet.RowItem("更新通道",
+                UpdateController.channelDisplayName(UpdateController.getSelectedChannel(this)),
+                PorcelainTheme.JADE_DARK));
         rows.add(new PorcelainSheet.RowItem("设备", Build.MODEL + " / " + Build.DEVICE, 0));
         String sys = "Android " + Build.VERSION.RELEASE
                 + (buildIncremental.isEmpty() ? "" : " · " + buildIncremental);
@@ -1173,6 +1240,18 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     private void showToolsSheet() {
         List<PorcelainSheet.ActionItem> items = new ArrayList<>();
+        boolean hasUpdate = lastUpdateCheck != null
+                && lastUpdateCheck.status == UpdateController.CheckStatus.UPDATE_AVAILABLE
+                && lastUpdateCheck.release != null;
+        String chName = UpdateController.channelDisplayName(UpdateController.getSelectedChannel(this));
+        String updateSub = hasUpdate
+                ? ("发现新" + chName + " v" + lastUpdateCheck.release.versionName + " · 点击立即更新")
+                : ("当前 v" + UpdateController.getLocalVersionName(this) + " · 通道：" + chName + "（支持稳定版 / 最新版）");
+        items.add(new PorcelainSheet.ActionItem(
+                hasUpdate ? "应用更新（发现新版本）" : "检查更新与通道",
+                updateSub,
+                hasUpdate ? PorcelainTheme.JADE : 0,
+                this::showUpdateSheet));
         items.add(new PorcelainSheet.ActionItem(
                 "使用引导", "查看工作原理、Shizuku 准备步骤与提权模式说明",
                 PorcelainTheme.JADE_DARK, this::showOnboarding));
@@ -1319,6 +1398,55 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
         if (wirelessAdbSheet != null) {
             wirelessAdbSheet.show();
+        }
+    }
+
+    private void showUpdateSheet() {
+        if (sheet != null && sheet.isShowing()) {
+            sheet.dismiss();
+        }
+        if (updateSheet != null) {
+            updateSheet.show(lastUpdateCheck);
+        }
+    }
+
+    private void checkForUpdatesSilently() {
+        final String channel = UpdateController.getSelectedChannel(this);
+        updateCheckWorker.execute(() -> {
+            try {
+                UpdateController.CheckResult res = UpdateController.checkUpdate(this, channel);
+                ui.post(() -> {
+                    lastUpdateCheck = res;
+                    renderUpdateBadge();
+                    if (res.status == UpdateController.CheckStatus.UPDATE_AVAILABLE && res.release != null) {
+                        appendLog("发现新" + UpdateController.channelDisplayName(channel)
+                                + "：v" + res.release.versionName + "（可点击右上角「↑ 新版本」升级）", 1);
+                    }
+                });
+            } catch (Throwable t) {
+                Log.d(TAG, "silent update check skipped: " + t.getMessage());
+            }
+        });
+    }
+
+    private void renderUpdateBadge() {
+        if (updateBadgePill == null) {
+            return;
+        }
+        String selectedCh = UpdateController.getSelectedChannel(this);
+        boolean show = lastUpdateCheck != null
+                && selectedCh.equals(lastUpdateCheck.requestedChannel)
+                && lastUpdateCheck.status == UpdateController.CheckStatus.UPDATE_AVAILABLE
+                && lastUpdateCheck.release != null;
+        if (show) {
+            updateBadgePill.setText("↑ 新版本");
+            if (updateBadgePill.getVisibility() != View.VISIBLE) {
+                updateBadgePill.setAlpha(0f);
+                updateBadgePill.setVisibility(View.VISIBLE);
+                updateBadgePill.animate().alpha(1f).setDuration(220).start();
+            }
+        } else {
+            updateBadgePill.setVisibility(View.GONE);
         }
     }
 
