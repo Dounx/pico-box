@@ -101,6 +101,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private SetupChecklistView setupChecklist;
     private LinearLayout activeActionsRow;
     private TextView openMgrBtn;
+    private LinearLayout gmsActionsRow;
+    private TextView gmsPrimaryBtn;
+    private TextView gmsManageBtn;
     private TextView homeCaption;
     private boolean isWideLayout = false;
 
@@ -131,6 +134,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private String ksuMgrVersion = "";
     private String selinuxMode = "";
     private boolean parkedCurrentBoot = false;
+    private boolean gmsMounted = false;
+    private boolean gmsStaged = false;
+    private String gmsVersion = "";
 
     private interface Task {
         String run() throws Exception;
@@ -294,6 +300,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     break;
                 case "installksu":
                     installKsuManager();
+                    break;
+                case "gms":
+                    installOrEnableGms();
                     break;
                 case "exec":
                     if (arg == null || arg.isEmpty()) {
@@ -658,6 +667,50 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         homeMetaCol.addView(activeActionsRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // GMS quick-action row (visible when KernelSU is active)
+        gmsActionsRow = new LinearLayout(this);
+        gmsActionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        gmsActionsRow.setGravity(Gravity.CENTER);
+        gmsActionsRow.setVisibility(View.GONE);
+
+        gmsPrimaryBtn = new TextView(this);
+        gmsPrimaryBtn.setText("安装 Google 框架");
+        gmsPrimaryBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        gmsPrimaryBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        gmsPrimaryBtn.setTextColor(PorcelainTheme.JADE_DARK);
+        gmsPrimaryBtn.setGravity(Gravity.CENTER);
+        gmsPrimaryBtn.setMinHeight(dp(48));
+        gmsPrimaryBtn.setBackground(PorcelainTheme.pill(
+                this, PorcelainTheme.JADE_TINT_BOT, 0x33158F65));
+        gmsPrimaryBtn.setPadding(dp(20), dp(12), dp(20), dp(12));
+        gmsPrimaryBtn.setClickable(true);
+        SpatialTouch.bind(gmsPrimaryBtn);
+        gmsPrimaryBtn.setOnClickListener(v -> onGmsPrimaryClicked());
+        gmsActionsRow.addView(gmsPrimaryBtn);
+
+        gmsManageBtn = new TextView(this);
+        gmsManageBtn.setText("GMS 管理");
+        gmsManageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        gmsManageBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        gmsManageBtn.setTextColor(PorcelainTheme.INK_PRIMARY);
+        gmsManageBtn.setGravity(Gravity.CENTER);
+        gmsManageBtn.setMinHeight(dp(48));
+        gmsManageBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_STONE, 0));
+        gmsManageBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
+        gmsManageBtn.setClickable(true);
+        gmsManageBtn.setVisibility(View.GONE);
+        SpatialTouch.bind(gmsManageBtn);
+        gmsManageBtn.setOnClickListener(v -> showGmsSheet());
+        LinearLayout.LayoutParams gmlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gmlp.leftMargin = dp(10);
+        gmsActionsRow.addView(gmsManageBtn, gmlp);
+
+        LinearLayout.LayoutParams gmsRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gmsRowLp.topMargin = dp(10);
+        homeMetaCol.addView(gmsActionsRow, gmsRowLp);
+
         // Calm caption / mode expectation line
         homeCaption = new TextView(this);
         homeCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
@@ -955,6 +1008,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         setupChecklist.setVisibility(View.GONE);
         activeActionsRow.setVisibility(View.GONE);
         openMgrBtn.setVisibility(View.GONE);
+        gmsActionsRow.setVisibility(View.GONE);
+        gmsManageBtn.setVisibility(View.GONE);
         homeCaption.setVisibility(View.VISIBLE);
 
         if (busy.get()) {
@@ -993,13 +1048,29 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         if (ksuActive) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
-            dialView.setDialState(CeramicDialView.DialState.KSU_ACTIVE, "已激活", "su · u:r:ksu:s0");
+            dialView.setDialState(CeramicDialView.DialState.KSU_ACTIVE, "已激活",
+                    gmsMounted ? "su · GMS 已就绪" : "su · u:r:ksu:s0");
             activeActionsRow.setVisibility(View.VISIBLE);
+            gmsActionsRow.setVisibility(View.VISIBLE);
+            if (gmsMounted) {
+                gmsPrimaryBtn.setText("Google Play ↗");
+                gmsManageBtn.setVisibility(View.VISIBLE);
+            } else if (gmsStaged) {
+                gmsPrimaryBtn.setText("启用 Google 框架");
+                gmsManageBtn.setVisibility(View.VISIBLE);
+            } else {
+                gmsPrimaryBtn.setText("安装 Google 框架");
+                gmsManageBtn.setVisibility(View.GONE);
+            }
             if (!ksuMgrVersion.isEmpty()) {
                 openMgrBtn.setVisibility(View.VISIBLE);
-                homeCaption.setText("KernelSU " + ksuMgrVersion + " 已就绪，仅本 boot 有效");
+                homeCaption.setText(gmsMounted
+                        ? "KernelSU 与 Google 框架已就绪，重启后需重新启用"
+                        : "KernelSU " + ksuMgrVersion + " 已就绪，可一键安装或启用 Google 框架");
             } else {
-                homeCaption.setText("KernelSU 已就绪，仅本 boot 有效");
+                homeCaption.setText(gmsMounted
+                        ? "KernelSU 与 Google 框架已就绪，重启后需重新启用"
+                        : "KernelSU 已就绪，可一键安装或启用 Google 框架");
             }
             return;
         }
@@ -1081,6 +1152,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         rows.add(new PorcelainSheet.RowItem("KernelSU",
                 ksuActive ? "✓ 已加载 (su)" : "未加载",
                 ksuActive ? PorcelainTheme.JADE : PorcelainTheme.INK_MUTED));
+        String gmsLabel = gmsMounted
+                ? ("✓ 已启用" + (gmsVersion.isEmpty() ? "" : " (" + gmsVersion + ")"))
+                : (gmsStaged ? "已缓存（待启用）" : "未安装");
+        rows.add(new PorcelainSheet.RowItem("Google 框架", gmsLabel,
+                gmsMounted ? PorcelainTheme.JADE : PorcelainTheme.INK_SECONDARY));
         if (!ksuMgrVersion.isEmpty()) {
             rows.add(new PorcelainSheet.RowItem("KSU 管理器", ksuMgrVersion, 0));
         }
@@ -1111,6 +1187,13 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         items.add(new PorcelainSheet.ActionItem(
                 "Shizuku 通道管理", "安装内置 APK、复制 adb 启动命令或请求授权",
                 0, this::showShizukuSheet));
+        items.add(new PorcelainSheet.ActionItem(
+                "Google 框架 (GMS)",
+                gmsMounted ? "已启用 · 管理权限、回退版本或打开 Play 商店"
+                        : (gmsStaged ? "本地镜像已缓存 · 点击一键挂载并软重启"
+                        : (ksuActive ? "一键下载并安装 MindTheGapps 16.0（免脚本）"
+                        : "需先一键启用 KernelSU")),
+                PorcelainTheme.JADE, this::showGmsSheet));
         items.add(new PorcelainSheet.ActionItem(
                 "仅安装 KernelSU 管理器", ksuMgrVersion.isEmpty() ? "安装内置管理器 APK" : "当前已安装 " + ksuMgrVersion,
                 0, this::installKsuManager));
@@ -1149,6 +1232,75 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 "请求 Shizuku 授权", "在 Shizuku 弹窗中允许 PicoBox 使用 shell 通道",
                 PorcelainTheme.JADE, this::requestShizukuPermission));
         sheet.showActionSheet("Shizuku 执行通道", items);
+    }
+
+    private void onGmsPrimaryClicked() {
+        if (gmsMounted) {
+            openPlayStore();
+        } else {
+            confirmEnableGms();
+        }
+    }
+
+    private void showGmsSheet() {
+        List<PorcelainSheet.ActionItem> items = new ArrayList<>();
+        if (!ksuActive) {
+            items.add(new PorcelainSheet.ActionItem(
+                    "需先启用 KernelSU", "Google 框架依赖 KernelSU 全局挂载，请先回到主控点「一键启用」",
+                    PorcelainTheme.AMBER_DARK, () -> {}));
+            sheet.showActionSheet("Google 框架 (GMS)", items);
+            return;
+        }
+        if (gmsMounted) {
+            items.add(new PorcelainSheet.ActionItem(
+                    "打开 Google Play 商店", "直接进入已挂载的 Play 商店",
+                    PorcelainTheme.JADE, this::openPlayStore));
+            items.add(new PorcelainSheet.ActionItem(
+                    "补授 GMS 运行时权限", "授予蓝牙扫描/相机/定位等权限（修复通行密钥扫码等，无需重启）",
+                    PorcelainTheme.JADE_DARK, this::grantGmsPermissions));
+            items.add(new PorcelainSheet.ActionItem(
+                    "回退 GMS 至 25.38.30", "卸载 26.x 后台更新，修复新账号登录卡在「正在核对信息」",
+                    PorcelainTheme.AMBER_DARK, this::revertGmsUpdate));
+            items.add(new PorcelainSheet.ActionItem(
+                    "卸载本次挂载", "取消 /product 绑定挂载（彻底恢复原厂建议重启设备）",
+                    PorcelainTheme.INK_SECONDARY, this::disableGmsMounts));
+        } else if (gmsStaged) {
+            items.add(new PorcelainSheet.ActionItem(
+                    "一键启用 Google 框架", "命中本地镜像 · 挂载 + 软重启框架约 15 秒，完成后自动打开 Play 商店",
+                    PorcelainTheme.JADE, this::confirmEnableGms));
+        } else {
+            items.add(new PorcelainSheet.ActionItem(
+                    "一键下载并安装 Google 框架", "下载 MindTheGapps 16.0（约 500 MB）→ 镜像 /product → 软重启（免电脑脚本）",
+                    PorcelainTheme.JADE, this::confirmEnableGms));
+        }
+        if (gmsStaged || gmsMounted) {
+            items.add(new PorcelainSheet.ActionItem(
+                    "清理本地 GMS 缓存", "删除 /data/local/gms（释放约 640 MB，下次需重新下载）",
+                    PorcelainTheme.CARMINE, this::confirmCleanGmsCache));
+        }
+        sheet.showActionSheet("Google 框架 (GMS)", items);
+    }
+
+    private void confirmEnableGms() {
+        String title = gmsStaged ? "启用 Google 框架？" : "下载并安装 Google 框架？";
+        String body = gmsStaged
+                ? "将从本地缓存镜像挂载到 /product 并执行框架软重启（约 15 秒，屏幕会短暂闪动后自动打开 Play 商店）。\n不写系统分区，重启设备自动恢复干净状态。"
+                : "首次安装会从 GitHub 下载官方 Android 16 MindTheGapps（约 500 MB，需头显可访问 GitHub），构建 /product 镜像并执行框架软重启。\n本地缓存后，以后每次重启仅需 15 秒一键启用。";
+        sheet.showConfirm(
+                title,
+                body,
+                gmsStaged ? "立即启用" : "开始安装",
+                PorcelainTheme.JADE,
+                this::installOrEnableGms);
+    }
+
+    private void confirmCleanGmsCache() {
+        sheet.showConfirm(
+                "清理本地 GMS 缓存？",
+                "会卸载当前挂载并删除 /data/local/gms（约 640 MB），不影响原厂系统分区；下次启用需要重新下载。",
+                "确认清理",
+                PorcelainTheme.CARMINE,
+                this::cleanGmsCache);
     }
 
     private void showWirelessAdbSheet() {
@@ -1608,6 +1760,66 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
     }
 
+    private void openPlayStore() {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(GmsController.PLAY_PKG);
+            if (launch == null) {
+                showToast("未找到 Google Play 商店，请先启用 Google 框架");
+                return;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+        } catch (Throwable t) {
+            showToast("打开 Play 商店失败: " + t.getMessage());
+        }
+    }
+
+    private void installOrEnableGms() {
+        String label = gmsStaged ? "启用 Google 框架" : "安装并启用 Google 框架";
+        runAsync(label, gmsStaged ? "正在挂载 Google 框架…" : "准备下载 MindTheGapps…", () ->
+                GmsController.installAndEnable(this, shizuku, (sub, line) -> {
+                    if (sub != null) {
+                        ui.post(() -> {
+                            runningSub = sub;
+                            if (busy.get()) {
+                                dialView.setDialState(CeramicDialView.DialState.RUNNING, "", sub);
+                            }
+                        });
+                    }
+                    if (line != null) {
+                        appendLog(line, 0);
+                    }
+                }),
+                () -> showToast(gmsMounted
+                        ? "GMS 权限与策略已刷新"
+                        : "已触发框架软重启，约 15 秒后自动打开 Play 商店"));
+    }
+
+    private void grantGmsPermissions() {
+        runAsync("补授 GMS 运行时权限", "正在授予 GMS 权限…", () -> {
+            GmsController.applySepolicyAndFlush(shizuku);
+            return GmsController.grantPermissions(shizuku);
+        }, () -> showToast("GMS 权限与策略已刷新"));
+    }
+
+    private void revertGmsUpdate() {
+        runAsync("回退 GMS 至 25.38.30", "正在回退 GMS 版本…",
+                () -> GmsController.revertGmsUpdate(shizuku),
+                () -> showToast("已回退至 GMS 25.38.30"));
+    }
+
+    private void disableGmsMounts() {
+        runAsync("卸载 GMS 挂载", "正在卸载挂载…",
+                () -> GmsController.disableMounts(shizuku),
+                () -> showToast("已卸载 GMS 挂载"));
+    }
+
+    private void cleanGmsCache() {
+        runAsync("清理本地 GMS 缓存", "正在清理 /data/local/gms…",
+                () -> GmsController.cleanCache(this, shizuku),
+                () -> showToast("已清理 GMS 缓存"));
+    }
+
     private void requestShizukuPermission() {
         if (!shizuku.shizukuInstalled()) {
             showToast("尚未安装 Shizuku");
@@ -1685,6 +1897,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             pbdInfo = "";
             ksuActive = false;
             parkedCurrentBoot = false;
+            gmsMounted = false;
+            gmsStaged = false;
+            gmsVersion = "";
             renderHomeState();
             return;
         }
@@ -1727,7 +1942,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     "echo PBD=$(" + RootController.REMOTE_PBD + " ping " + RootController.REMOTE_SOCK + " 2>&1 | head -1); " +
                     "echo SU=$(/system/bin/su -c id 2>&1 | head -1); " +
                     "echo MGR=$(dumpsys package " + KsuController.MANAGER_PACKAGE + " 2>/dev/null | grep -m1 versionName=); " +
-                    "echo ENF=$(getenforce)";
+                    "echo ENF=$(getenforce); " +
+                    "if [ -e /product/priv-app/GmsCore/GmsCore.apk ]; then echo GMSMNT=1; else echo GMSMNT=0; fi; " +
+                    "echo GMSSTG=$(/system/bin/su -M -c 'if [ -f " + GmsController.DEV_MIRROR + "/priv-app/GmsCore/GmsCore.apk ]; then echo 1; else echo 0; fi' 2>/dev/null || echo 0); " +
+                    "echo GMSVER=$(dumpsys package " + GmsController.GMS_PKG + " 2>/dev/null | grep -m1 versionName=)";
             return shizuku.exec(script, 25);
         } catch (Throwable t) {
             return "ERR=" + t.getMessage();
@@ -1745,6 +1963,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         String su = "";
         String mgr = "";
         String enf = "";
+        String gmsMnt = "";
+        String gmsStg = "";
+        String gmsVer = "";
         for (String line : info.split("\n")) {
             if (line.startsWith("REL=")) {
                 rel = line.substring(4).trim();
@@ -1760,6 +1981,12 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 mgr = line.substring(4).trim();
             } else if (line.startsWith("ENF=")) {
                 enf = line.substring(4).trim();
+            } else if (line.startsWith("GMSMNT=")) {
+                gmsMnt = line.substring(7).trim();
+            } else if (line.startsWith("GMSSTG=")) {
+                gmsStg = line.substring(7).trim();
+            } else if (line.startsWith("GMSVER=")) {
+                gmsVer = line.substring(7).trim();
             }
         }
         buildIncremental = rel;
@@ -1769,6 +1996,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         ksuMgrVersion = mgr.replace("versionName=", "").trim();
         selinuxMode = enf;
         parkedCurrentBoot = !parkId.isEmpty() && !bootId.isEmpty() && parkId.equals(bootId);
+        gmsMounted = "1".equals(gmsMnt);
+        gmsStaged = "1".equals(gmsStg);
+        String cleanGmsVer = gmsVer.replace("versionName=", "").trim();
+        int sp = cleanGmsVer.indexOf(' ');
+        gmsVersion = sp > 0 ? cleanGmsVer.substring(0, sp) : cleanGmsVer;
     }
 
     private int dp(float v) {
