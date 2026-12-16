@@ -313,6 +313,26 @@ public final class SpatialTouch {
                 .start();
     }
 
+    /** Directional horizontal slide-in reveal for multi-step flows (e.g. onboarding). */
+    public static void revealSlide(View pane, int direction) {
+        if (direction == 0) {
+            revealPane(pane);
+            return;
+        }
+        float shift = PorcelainTheme.dpF(pane.getContext(), 14f) * (direction > 0 ? 1f : -1f);
+        pane.animate().cancel();
+        pane.setAlpha(0f);
+        pane.setTranslationX(shift);
+        pane.setTranslationY(0f);
+        pane.setVisibility(View.VISIBLE);
+        pane.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(230)
+                .setInterpolator(EASE_OUT_EXPO)
+                .start();
+    }
+
     /**
      * Directional cross-slide transition between peer tab panes.
      *

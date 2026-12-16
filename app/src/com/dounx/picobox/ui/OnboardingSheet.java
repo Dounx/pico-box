@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 package com.dounx.picobox.ui;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -129,6 +131,8 @@ public final class OnboardingSheet {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View[] progressSegments;
+    private GradientDrawable[] segmentDrawables;
+    private int[] segmentColors;
     private LinearLayout bodyHost;
     private IconCircleView prevBtn;
     private IconCircleView nextBtn;
@@ -182,26 +186,35 @@ public final class OnboardingSheet {
         LinearLayout bars = new LinearLayout(ctx);
         bars.setOrientation(LinearLayout.HORIZONTAL);
         bars.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(bars);
         progressSegments = new View[TOTAL_STEPS];
+        segmentDrawables = new GradientDrawable[TOTAL_STEPS];
+        segmentColors = new int[TOTAL_STEPS];
         for (int i = 0; i < TOTAL_STEPS; i++) {
             final int idx = i;
             FrameLayout hit = new FrameLayout(ctx);
             hit.setMinimumHeight(dp(36));
             hit.setClickable(true);
             hit.setContentDescription("第 " + (i + 1) + " 步");
+            SpatialTouch.bind(hit, 1.03f, 0.96f, 8f);
             hit.setOnClickListener(v -> {
                 if (currentStep != idx) {
+                    int dir = idx > currentStep ? 1 : -1;
                     currentStep = idx;
-                    render(true);
+                    render(dir);
                 }
             });
 
             View bar = new View(ctx);
+            GradientDrawable bg = PorcelainTheme.pill(ctx, PorcelainTheme.BORDER_MEDIUM, 0);
+            bar.setBackground(bg);
             FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
             blp.gravity = Gravity.CENTER_VERTICAL;
             hit.addView(bar, blp);
             progressSegments[i] = bar;
+            segmentDrawables[i] = bg;
+            segmentColors[i] = PorcelainTheme.BORDER_MEDIUM;
 
             LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -245,7 +258,7 @@ public final class OnboardingSheet {
         prevBtn.setOnClickListener(v -> {
             if (currentStep > 0) {
                 currentStep--;
-                render(true);
+                render(-1);
             }
         });
         footer.addView(prevBtn, new LinearLayout.LayoutParams(dp(50), dp(50)));
@@ -259,7 +272,7 @@ public final class OnboardingSheet {
         nextBtn.setOnClickListener(v -> {
             if (currentStep < TOTAL_STEPS - 1) {
                 currentStep++;
-                render(true);
+                render(1);
             } else {
                 dismiss(true);
                 if (state.rootReady() && callbacks != null) {
@@ -271,7 +284,7 @@ public final class OnboardingSheet {
         card.addView(footer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        render(false);
+        render(0);
         modal.present(card, Gravity.CENTER, 260, 368, 0.85f, null, () -> dismiss(false));
         handler.postDelayed(pollTask, POLL_INTERVAL_MS);
     }
@@ -287,7 +300,7 @@ public final class OnboardingSheet {
         }
         state = next;
         if (force || next.key() != lastRenderedKey) {
-            render(false);
+            render(0);
         }
     }
 
@@ -302,33 +315,63 @@ public final class OnboardingSheet {
         }
     }
 
-    private void render(boolean animateBody) {
+    private void render(int slideDirection) {
         if (progressSegments == null || bodyHost == null) {
             return;
         }
+        boolean animateBody = (slideDirection != 0);
         if (!animateBody && lastRenderedKey == state.key() && lastRenderedStep == currentStep) {
             return;
         }
         lastRenderedKey = state.key();
         lastRenderedStep = currentStep;
 
-        renderProgressBars();
+        renderProgressBars(animateBody);
         renderBody();
         renderFooter();
 
         if (animateBody) {
-            SpatialTouch.revealPane(bodyHost);
+            SpatialTouch.revealSlide(bodyHost, slideDirection);
         }
         SpatialTouch.suppressDefaultHighlight(bodyHost);
     }
 
-    private void renderProgressBars() {
+    private void renderProgressBars(boolean animate) {
+        ArgbEvaluator eval = animate ? new ArgbEvaluator() : null;
         for (int i = 0; i < TOTAL_STEPS; i++) {
             boolean done = state.stepDone(i);
             boolean active = (i == currentStep);
-            int color = done ? PorcelainTheme.JADE
+            final int targetColor = done ? PorcelainTheme.JADE
                     : (active ? PorcelainTheme.INK_PRIMARY : PorcelainTheme.BORDER_MEDIUM);
-            progressSegments[i].setBackground(PorcelainTheme.pill(ctx, color, 0));
+            final float targetScaleY = active ? 1.35f : 1.0f;
+            final View seg = progressSegments[i];
+            final GradientDrawable drawable = segmentDrawables[i];
+
+            if (animate) {
+                seg.animate().cancel();
+                seg.animate()
+                        .scaleY(targetScaleY)
+                        .setDuration(220L)
+                        .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
+                        .start();
+                final int startColor = segmentColors[i];
+                if (startColor != targetColor) {
+                    final int idx = i;
+                    ValueAnimator ca = ValueAnimator.ofFloat(0f, 1f);
+                    ca.setDuration(220L);
+                    ca.setInterpolator(SpatialTouch.EASE_OUT_EXPO);
+                    ca.addUpdateListener(a -> {
+                        int c = (Integer) eval.evaluate((float) a.getAnimatedValue(), startColor, targetColor);
+                        segmentColors[idx] = c;
+                        drawable.setColor(c);
+                    });
+                    ca.start();
+                }
+            } else {
+                seg.setScaleY(targetScaleY);
+                segmentColors[i] = targetColor;
+                drawable.setColor(targetColor);
+            }
         }
     }
 
@@ -398,7 +441,7 @@ public final class OnboardingSheet {
         TextView tvStatus = new TextView(ctx);
         tvStatus.setText(status);
         tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        tvStatus.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        tvStatus.setTypeface(PorcelainTheme.SANS_BOLD);
         tvStatus.setTextColor(statusColor);
         bodyHost.addView(tvStatus);
 
@@ -406,7 +449,7 @@ public final class OnboardingSheet {
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-        tvTitle.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        tvTitle.setTypeface(PorcelainTheme.SANS_BOLD);
         tvTitle.setTextColor(PorcelainTheme.INK_PRIMARY);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -459,7 +502,7 @@ public final class OnboardingSheet {
                 return makeActionButton("返回第 2 步", PorcelainTheme.SURFACE_STONE, PorcelainTheme.INK_PRIMARY,
                         () -> {
                             currentStep = 1;
-                            render(true);
+                            render(-1);
                         });
             }
             if (!state.hasPermission) {
@@ -500,8 +543,9 @@ public final class OnboardingSheet {
             return makeActionButton("前往第 " + (target + 1) + " 步",
                     PorcelainTheme.SURFACE_STONE, PorcelainTheme.INK_PRIMARY,
                     () -> {
+                        int dir = target > currentStep ? 1 : -1;
                         currentStep = target;
-                        render(true);
+                        render(dir);
                     });
         }
         return makeActionButton("一键启用 KernelSU", PorcelainTheme.INK_PRIMARY, PorcelainTheme.INK_ON_DARK,
@@ -556,11 +600,16 @@ public final class OnboardingSheet {
 
         private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path iconPath = new Path();
+        private final GradientDrawable bgDrawable;
         private int iconType;
+        private int lastBgColor = 0;
+        private int lastFgColor = 0;
 
         IconCircleView(Context context, int iconType) {
             super(context);
             this.iconType = iconType;
+            this.bgDrawable = PorcelainTheme.pill(context, PorcelainTheme.SURFACE_STONE, 0);
+            setBackground(bgDrawable);
             iconPaint.setStyle(Paint.Style.STROKE);
             iconPaint.setStrokeCap(Paint.Cap.ROUND);
             iconPaint.setStrokeJoin(Paint.Join.ROUND);
@@ -569,8 +618,13 @@ public final class OnboardingSheet {
         }
 
         void setIconStyle(int type, int bgColor, int fgColor) {
+            if (this.iconType == type && this.lastBgColor == bgColor && this.lastFgColor == fgColor) {
+                return;
+            }
             this.iconType = type;
-            setBackground(PorcelainTheme.pill(getContext(), bgColor, 0));
+            this.lastBgColor = bgColor;
+            this.lastFgColor = fgColor;
+            bgDrawable.setColor(bgColor);
             iconPaint.setColor(fgColor);
             invalidate();
         }
