@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 package com.dounx.picobox;
 
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ClipData;
@@ -92,6 +95,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     // Root & navigation views
     private FrameLayout rootOverlayHost;
     private View headerDot;
+    private ObjectAnimator headerDotPulse;
     private TextView updateBadgePill;
     private PorcelainNavBar navBar;
     private View[] tabPanes = new View[3];
@@ -120,8 +124,12 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private ScrollView termScroll;
     private LinearLayout termTranscript;
     private EditText commandInput;
+    private TextView termRunBtn;
 
     // Log tab views
+    private TextView logHeading;
+    private TextView logCopyBtn;
+    private TextView logClearBtn;
     private ScrollView logScroll;
     private TextView logView;
     private final SpannableStringBuilder logStyled = new SpannableStringBuilder();
@@ -312,6 +320,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     @Override
     protected void onDestroy() {
+        stopHeaderDotPulse();
+        if (toastPill != null) {
+            toastPill.animate().cancel();
+        }
         unregisterBackCallback();
         ui.removeCallbacksAndMessages(null);
         if (updateSheet != null) {
@@ -475,7 +487,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        tlp.bottomMargin = dp(64);
+        tlp.bottomMargin = dp(76);
         rootOverlayHost.addView(toastPill, tlp);
 
         sheet = new PorcelainSheet(this, rootOverlayHost);
@@ -886,13 +898,15 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private View buildTerminalPane() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(8), dp(22), dp(6));
+        root.setPadding(dp(22), dp(8), dp(22), dp(12));
+        SpatialTouch.disableClipping(root);
 
         // Top meta row
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
         topRow.setPadding(dp(2), 0, dp(2), dp(10));
+        SpatialTouch.disableClipping(topRow);
 
         termBadge = new TextView(this);
         termBadge.setText("未提权");
@@ -920,7 +934,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         // Warm charcoal-espresso framed console
         termScroll = new ScrollView(this);
-        termScroll.setBackground(PorcelainTheme.roundedRect(this, PorcelainTheme.SURFACE_CONSOLE, 0, 18f));
+        termScroll.setBackground(PorcelainTheme.roundedRect(
+                this, PorcelainTheme.SURFACE_CONSOLE, 0x16FFFFFF, 18f));
         termScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
         termScroll.setClipToPadding(false);
 
@@ -1011,19 +1026,19 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         ilp.rightMargin = dp(10);
         inputRow.addView(commandInput, ilp);
 
-        TextView runBtn = new TextView(this);
-        runBtn.setText("运行");
-        runBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        runBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        runBtn.setTextColor(PorcelainTheme.INK_ON_DARK);
-        runBtn.setGravity(Gravity.CENTER);
-        runBtn.setMinWidth(dp(78));
-        runBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.INK_PRIMARY, 0));
-        runBtn.setPadding(dp(22), 0, dp(22), 0);
-        runBtn.setClickable(true);
-        SpatialTouch.bind(runBtn);
-        runBtn.setOnClickListener(v -> runCommand());
-        inputRow.addView(runBtn, new LinearLayout.LayoutParams(
+        termRunBtn = new TextView(this);
+        termRunBtn.setText("运行");
+        termRunBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        termRunBtn.setTypeface(PorcelainTheme.SANS_BOLD);
+        termRunBtn.setTextColor(PorcelainTheme.INK_ON_DARK);
+        termRunBtn.setGravity(Gravity.CENTER);
+        termRunBtn.setMinWidth(dp(78));
+        termRunBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.INK_PRIMARY, 0));
+        termRunBtn.setPadding(dp(22), 0, dp(22), 0);
+        termRunBtn.setClickable(true);
+        SpatialTouch.bind(termRunBtn);
+        termRunBtn.setOnClickListener(v -> runCommand());
+        inputRow.addView(termRunBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
 
         root.addView(inputRow);
@@ -1033,52 +1048,55 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private View buildLogPane() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(8), dp(22), dp(6));
+        root.setPadding(dp(22), dp(8), dp(22), dp(12));
+        SpatialTouch.disableClipping(root);
 
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
         topRow.setPadding(dp(2), 0, dp(2), dp(10));
+        SpatialTouch.disableClipping(topRow);
 
-        TextView heading = new TextView(this);
-        heading.setText("运行记录");
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        heading.setTextColor(PorcelainTheme.INK_SECONDARY);
-        topRow.addView(heading, new LinearLayout.LayoutParams(
+        logHeading = new TextView(this);
+        logHeading.setText("运行记录");
+        logHeading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        logHeading.setTypeface(PorcelainTheme.SANS_BOLD);
+        logHeading.setTextColor(PorcelainTheme.INK_SECONDARY);
+        topRow.addView(logHeading, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView copyBtn = new TextView(this);
-        copyBtn.setText("复制");
-        copyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        copyBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        copyBtn.setTextColor(PorcelainTheme.INK_PRIMARY);
-        copyBtn.setGravity(Gravity.CENTER);
-        copyBtn.setMinHeight(dp(44));
-        copyBtn.setMinWidth(dp(64));
-        copyBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_STONE, 0));
-        copyBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
-        copyBtn.setClickable(true);
-        SpatialTouch.bind(copyBtn);
-        copyBtn.setOnClickListener(v -> copyLog());
+        logCopyBtn = new TextView(this);
+        logCopyBtn.setText("复制");
+        logCopyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        logCopyBtn.setTypeface(PorcelainTheme.SANS_BOLD);
+        logCopyBtn.setTextColor(PorcelainTheme.INK_PRIMARY);
+        logCopyBtn.setGravity(Gravity.CENTER);
+        logCopyBtn.setMinHeight(dp(44));
+        logCopyBtn.setMinWidth(dp(64));
+        logCopyBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_STONE, 0));
+        logCopyBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        logCopyBtn.setClickable(true);
+        SpatialTouch.bind(logCopyBtn);
+        logCopyBtn.setOnClickListener(v -> copyLog());
         LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cblp.rightMargin = dp(10);
-        topRow.addView(copyBtn, cblp);
+        topRow.addView(logCopyBtn, cblp);
 
-        TextView clearBtn = new TextView(this);
-        clearBtn.setText("清空");
-        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        clearBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        clearBtn.setTextColor(PorcelainTheme.INK_SECONDARY);
-        clearBtn.setGravity(Gravity.CENTER);
-        clearBtn.setMinHeight(dp(44));
-        clearBtn.setMinWidth(dp(64));
-        clearBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_WELL, 0));
-        clearBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
-        clearBtn.setClickable(true);
-        SpatialTouch.bind(clearBtn);
-        clearBtn.setOnClickListener(v -> clearLog());
-        topRow.addView(clearBtn);
+        logClearBtn = new TextView(this);
+        logClearBtn.setText("清空");
+        logClearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        logClearBtn.setTypeface(PorcelainTheme.SANS_BOLD);
+        logClearBtn.setTextColor(PorcelainTheme.INK_SECONDARY);
+        logClearBtn.setGravity(Gravity.CENTER);
+        logClearBtn.setMinHeight(dp(44));
+        logClearBtn.setMinWidth(dp(64));
+        logClearBtn.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_WELL, 0));
+        logClearBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        logClearBtn.setClickable(true);
+        SpatialTouch.bind(logClearBtn);
+        logClearBtn.setOnClickListener(v -> clearLog());
+        topRow.addView(logClearBtn);
         root.addView(topRow);
 
         logScroll = new ScrollView(this);
@@ -1089,13 +1107,15 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
         logView = new TextView(this);
         logView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTypeface(PorcelainTheme.MONO_REGULAR);
         logView.setTextColor(PorcelainTheme.INK_PRIMARY);
+        logView.setTextIsSelectable(true);
         logView.setLineSpacing(dpF(4), 1f);
         logScroll.addView(logView);
 
         root.addView(logScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        updateLogHeaderUi();
         return root;
     }
 
@@ -1152,12 +1172,21 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         gmsManageBtn.setVisibility(View.GONE);
         homeCaption.setVisibility(View.VISIBLE);
 
-        if (busy.get()) {
+        boolean isBusy = busy.get();
+        if (termRunBtn != null) {
+            SpatialTouch.setEnabled(termRunBtn, !isBusy);
+            termRunBtn.setAlpha(isBusy ? 0.55f : 1f);
+            termRunBtn.setText(isBusy ? "执行中…" : "运行");
+        }
+
+        if (isBusy) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
+            startHeaderDotPulse();
             dialView.setDialState(CeramicDialView.DialState.RUNNING, "", runningSub);
             homeCaption.setText("请保持窗口开启，完成后自动就绪（约 10 秒～2 分钟）");
             return;
         }
+        stopHeaderDotPulse();
 
         if (!profileOk) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.CARMINE));
@@ -1234,6 +1263,36 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
         dialView.setDialState(CeramicDialView.DialState.READY, "一键启用", "KernelSU · su");
         homeCaption.setText("自动部署并安装管理器 · 耗时约 10s–2m · 重启恢复");
+    }
+
+    private void startHeaderDotPulse() {
+        if (headerDot == null) {
+            return;
+        }
+        if (headerDotPulse != null && headerDotPulse.isRunning()) {
+            return;
+        }
+        headerDotPulse = ObjectAnimator.ofPropertyValuesHolder(
+                headerDot,
+                PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.30f),
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.22f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.22f));
+        headerDotPulse.setDuration(720L);
+        headerDotPulse.setRepeatCount(ValueAnimator.INFINITE);
+        headerDotPulse.setRepeatMode(ValueAnimator.REVERSE);
+        headerDotPulse.start();
+    }
+
+    private void stopHeaderDotPulse() {
+        if (headerDotPulse != null) {
+            headerDotPulse.cancel();
+            headerDotPulse = null;
+        }
+        if (headerDot != null) {
+            headerDot.setAlpha(1f);
+            headerDot.setScaleX(1f);
+            headerDot.setScaleY(1f);
+        }
     }
 
     private void onDialClicked() {
@@ -1615,15 +1674,23 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         TextView header = new TextView(this);
         header.setText("# " + cmd + "   " + stamp);
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        header.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        header.setTypeface(PorcelainTheme.MONO_BOLD);
         header.setTextColor(PorcelainTheme.CONSOLE_PROMPT);
+        header.setClickable(true);
+        header.setOnClickListener(v -> {
+            if (commandInput != null) {
+                commandInput.setText(cmd);
+                commandInput.setSelection(cmd.length());
+                showToast("已填入命令");
+            }
+        });
         block.addView(header);
 
         TextView body = new TextView(this);
         String display = (output == null || output.trim().isEmpty()) ? "(无输出)" : output.trim();
         body.setText(display);
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        body.setTypeface(Typeface.MONOSPACE);
+        body.setTypeface(PorcelainTheme.MONO_REGULAR);
         body.setTextColor(isError ? PorcelainTheme.CONSOLE_ERR : PorcelainTheme.CONSOLE_TEXT);
         body.setTextIsSelectable(true);
         body.setLineSpacing(dpF(2.5f), 1f);
@@ -1633,6 +1700,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         block.addView(body, olp);
 
         termTranscript.addView(block, blp);
+        SpatialTouch.revealPane(block);
         termScroll.post(() -> termScroll.fullScroll(View.FOCUS_DOWN));
     }
 
@@ -1651,16 +1719,22 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             toastPill.bringToFront();
             toastPill.animate().cancel();
             toastPill.setTranslationY(dpF(10));
+            toastPill.setScaleX(0.96f);
+            toastPill.setScaleY(0.96f);
             toastPill.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(200)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(210)
                     .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
                     .start();
             hideToastTask = () -> toastPill.animate()
                     .alpha(0f)
                     .translationY(dpF(8))
-                    .setDuration(200)
+                    .scaleX(0.97f)
+                    .scaleY(0.97f)
+                    .setDuration(190)
                     .withEndAction(() -> toastPill.setVisibility(View.GONE))
                     .start();
             ui.postDelayed(hideToastTask, 2300);
@@ -1714,23 +1788,45 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
 
         if (logView != null) {
+            logView.setTextColor(PorcelainTheme.INK_PRIMARY);
             logView.setText(logStyled);
             if (logScroll != null) {
                 logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
             }
         }
+        updateLogHeaderUi();
         if (navBar != null && navBar.getSelectedIndex() != TAB_LOG) {
             navBar.setLogUnread(true);
         }
         Log.i(TAG, msg);
     }
 
+    private void updateLogHeaderUi() {
+        if (logHeading != null) {
+            logHeading.setText(logEntries > 0 ? ("运行记录 · " + logEntries + " 条") : "运行记录");
+        }
+        boolean hasLogs = logEntries > 0;
+        if (logCopyBtn != null) {
+            SpatialTouch.setEnabled(logCopyBtn, hasLogs);
+            logCopyBtn.setAlpha(hasLogs ? 1f : 0.45f);
+        }
+        if (logClearBtn != null) {
+            SpatialTouch.setEnabled(logClearBtn, hasLogs);
+            logClearBtn.setAlpha(hasLogs ? 1f : 0.45f);
+        }
+        if (!hasLogs && logView != null) {
+            logView.setTextColor(PorcelainTheme.INK_FAINT);
+            logView.setText("暂无运行记录");
+        }
+    }
+
     private void clearLog() {
         logPlain.setLength(0);
         logStyled.clear();
         logEntries = 0;
+        updateLogHeaderUi();
         if (logView != null) {
-            logView.setText("");
+            SpatialTouch.revealPane(logView);
         }
         showToast("日志已清空");
     }

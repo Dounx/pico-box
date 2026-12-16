@@ -39,30 +39,24 @@ public final class SetupChecklistView extends LinearLayout {
                 context, PorcelainTheme.SURFACE_WHITE, PorcelainTheme.BORDER_SUBTLE, 18f));
         setElevation(dpF(2));
         setDefaultFocusHighlightEnabled(false);
+        SpatialTouch.disableClipping(this);
 
         // Header
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(header);
 
         TextView title = new TextView(context);
         title.setText("准备 Shizuku 通道");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        title.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        title.setTypeface(PorcelainTheme.SANS_BOLD);
         title.setTextColor(PorcelainTheme.INK_PRIMARY);
         header.addView(title, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView guideBtn = new TextView(context);
-        guideBtn.setText("使用引导 ›");
-        guideBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
-        guideBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        guideBtn.setTextColor(PorcelainTheme.JADE_DARK);
-        guideBtn.setGravity(Gravity.CENTER);
-        guideBtn.setMinHeight(dp(40));
-        guideBtn.setBackground(PorcelainTheme.pill(context, PorcelainTheme.JADE_TINT_BOT, 0));
-        guideBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        guideBtn.setClickable(true);
-        SpatialTouch.bind(guideBtn);
+        TextView guideBtn = PorcelainControls.makePillButton(
+                context, "使用引导 ›", PorcelainTheme.JADE_TINT_BOT, PorcelainTheme.JADE_DARK,
+                40, 0, 14, 8, 12.2f);
         guideBtn.setOnClickListener(v -> {
             if (callbacks != null) {
                 callbacks.onShowGuide();
@@ -77,6 +71,7 @@ public final class SetupChecklistView extends LinearLayout {
 
         stepsContainer = new LinearLayout(context);
         stepsContainer.setOrientation(VERTICAL);
+        SpatialTouch.disableClipping(stepsContainer);
         addView(stepsContainer, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
@@ -89,6 +84,7 @@ public final class SetupChecklistView extends LinearLayout {
         if (key == lastStateKey) {
             return;
         }
+        boolean shouldAnimate = (lastStateKey != -1);
         lastStateKey = key;
         stepsContainer.removeAllViews();
 
@@ -134,6 +130,9 @@ public final class SetupChecklistView extends LinearLayout {
         }
         addStepRow(3, s3, s3Title, s3Sub, s3Actions, false);
         SpatialTouch.suppressDefaultHighlight(stepsContainer);
+        if (shouldAnimate) {
+            SpatialTouch.revealPane(stepsContainer);
+        }
     }
 
     private static final int STEP_PENDING = 0;
@@ -225,6 +224,7 @@ public final class SetupChecklistView extends LinearLayout {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(row);
 
         TextView wirelessBtn = makeChip("无线调试启动", PorcelainTheme.INK_PRIMARY, PorcelainTheme.INK_ON_DARK);
         wirelessBtn.setOnClickListener(v -> {
@@ -250,6 +250,7 @@ public final class SetupChecklistView extends LinearLayout {
     private View buildSingleAction(String label, int bg, int fg, Runnable onClick) {
         LinearLayout wrap = new LinearLayout(getContext());
         wrap.setOrientation(HORIZONTAL);
+        SpatialTouch.disableClipping(wrap);
         TextView btn = makeChip(label, bg, fg);
         btn.setOnClickListener(v -> onClick.run());
         wrap.addView(btn);
@@ -257,18 +258,7 @@ public final class SetupChecklistView extends LinearLayout {
     }
 
     private TextView makeChip(String text, int bg, int fg) {
-        TextView tv = new TextView(getContext());
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        tv.setTextColor(fg);
-        tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(dp(44));
-        tv.setBackground(PorcelainTheme.pill(getContext(), bg, 0));
-        tv.setPadding(dp(14), dp(10), dp(14), dp(10));
-        tv.setClickable(true);
-        SpatialTouch.bind(tv);
-        return tv;
+        return PorcelainControls.makePillButton(getContext(), text, bg, fg, 44, 0, 14, 10, 12.5f);
     }
 
     private int dp(float v) {
