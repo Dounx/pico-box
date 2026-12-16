@@ -11,7 +11,6 @@ import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -23,10 +22,12 @@ import android.view.animation.LinearInterpolator;
  * <p>Acts as the single tactile primary trigger on the home view:
  * <ul>
  *   <li>60 engraved Swiss watch ticks around a recessed warm porcelain well;</li>
- *   <li>sculpted matte-white ceramic disc with hardware-accelerated layered contact shadow;</li>
- *   <li>smooth PICO OS raycast hover lift and damped press-into-well depression;</li>
+ *   <li>sculpted matte-white ceramic disc with smooth press-modulated contact shadow;</li>
+ *   <li>circular-radius eye-gaze hover detection with a soft celadon focus rim;</li>
  *   <li>clockwise sweep arc + illuminated ticks + live tabular stopwatch while running;</li>
- *   <li>serene celadon-emerald glaze + subtle expanding ripple when rooted.</li>
+ *   <li>auto-fitted typography that never overflows the circular ceramic dome;</li>
+ *   <li>serene celadon-emerald glaze + expanding ripple when rooted, amber glaze when parked,
+ *       and rose-porcelain glaze when kernel-mismatched.</li>
  * </ul>
  */
 public final class CeramicDialView extends View {
@@ -48,10 +49,13 @@ public final class CeramicDialView extends View {
     private long runningStartMs = 0L;
     private boolean hovering = false;
     private boolean pressing = false;
+    private boolean windowVisible = true;
 
     // Smooth animation scalars
     private float discScale = 1f;
     private float targetScale = 1f;
+    private float hoverGlow = 0f;
+    private float pressFraction = 0f;
     private float sweepDeg = 0f;
     private float activeFill = 0f;
     private float ripplePhase = 0f;
@@ -63,6 +67,7 @@ public final class CeramicDialView extends View {
 
     // Reusable Paints & geometry (zero allocation in onDraw)
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -76,6 +81,7 @@ public final class CeramicDialView extends View {
     private Shader cachedDiscReady;
     private Shader cachedDiscJade;
     private Shader cachedDiscAmber;
+    private Shader cachedDiscCarmine;
     private Shader cachedWellShadow;
     private Shader cachedContactShadow;
     private Shader cachedJadeShadow;
@@ -86,6 +92,8 @@ public final class CeramicDialView extends View {
         super(context);
         setDefaultFocusHighlightEnabled(false);
         setClickable(true);
+
+        shadowPaint.setStyle(Paint.Style.FILL);
 
         tickPaint.setStyle(Paint.Style.STROKE);
         tickPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -98,14 +106,14 @@ public final class CeramicDialView extends View {
         glyphPaint.setStrokeJoin(Paint.Join.ROUND);
 
         titlePaint.setTextAlign(Paint.Align.CENTER);
-        titlePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        titlePaint.setTypeface(PorcelainTheme.SANS_BOLD);
 
         stopwatchPaint.setTextAlign(Paint.Align.CENTER);
-        stopwatchPaint.setTypeface(Typeface.MONOSPACE);
+        stopwatchPaint.setTypeface(PorcelainTheme.MONO_REGULAR);
         stopwatchPaint.setFontFeatureSettings("tnum");
 
         subPaint.setTextAlign(Paint.Align.CENTER);
-        subPaint.setTypeface(Typeface.MONOSPACE);
+        subPaint.setTypeface(PorcelainTheme.MONO_REGULAR);
     }
 
     public void setDialState(DialState newState, String title, String subtitle) {
@@ -151,6 +159,11 @@ public final class CeramicDialView extends View {
             pressing = false;
             targetScale = 1f;
         }
+
+        String desc = this.titleText.isEmpty() ? this.subText
+                : (this.subText.isEmpty() ? this.titleText : this.titleText + "，" + this.subText);
+        setContentDescription(desc);
+
         ensureTicker();
         invalidate();
     }
@@ -162,6 +175,7 @@ public final class CeramicDialView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        windowVisible = (getWindowVisibility() == VISIBLE);
         ensureTicker();
     }
 
@@ -181,6 +195,17 @@ public final class CeramicDialView extends View {
         }
     }
 
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        windowVisible = (visibility == VISIBLE);
+        if (!windowVisible) {
+            stopTicker();
+        } else if (needsContinuousTicker()) {
+            ensureTicker();
+        }
+    }
+
     private boolean needsContinuousTicker() {
         return state == DialState.RUNNING
                 || state == DialState.KSU_ACTIVE
@@ -188,7 +213,7 @@ public final class CeramicDialView extends View {
     }
 
     private void ensureTicker() {
-        if (!isAttachedToWindow() || getVisibility() != VISIBLE) {
+        if (!isAttachedToWindow() || !windowVisible || getVisibility() != VISIBLE) {
             return;
         }
         if (ticker != null && ticker.isRunning()) {
@@ -227,13 +252,40 @@ public final class CeramicDialView extends View {
             dirty = true;
         }
 
-        // Smooth accent color transition
+        // Smooth gaze hover glow
+        float dstHover = hovering ? 1f : 0f;
+        float dh = dstHover - hoverGlow;
+        if (Math.abs(dh) > 0.005f) {
+            hoverGlow += dh * Math.min(1f, dt * 13f);
+            dirty = true;
+        } else if (hoverGlow != dstHover) {
+            hoverGlow = dstHover;
+            dirty = true;
+        }
+
+        // Smooth press depression fraction (modulates contact shadow continuously)
+        float dstPress = pressing ? 1f : 0f;
+        float dp = dstPress - pressFraction;
+        if (Math.abs(dp) > 0.005f) {
+            pressFraction += dp * Math.min(1f, dt * 18f);
+            dirty = true;
+        } else if (pressFraction != dstPress) {
+            pressFraction = dstPress;
+            dirty = true;
+        }
+
+        // Smooth accent color transition with clean snap on convergence
         float dr = dstR - curR, dg = dstG - curG, db = dstB - curB;
         if (Math.abs(dr) + Math.abs(dg) + Math.abs(db) > 0.5f) {
             float k = Math.min(1f, dt * 6.5f);
             curR += dr * k;
             curG += dg * k;
             curB += db * k;
+            dirty = true;
+        } else if (curR != dstR || curG != dstG || curB != dstB) {
+            curR = dstR;
+            curG = dstG;
+            curB = dstB;
             dirty = true;
         }
 
@@ -242,8 +294,9 @@ public final class CeramicDialView extends View {
         if (Math.abs(dstFill - activeFill) > 0.002f) {
             activeFill += (dstFill - activeFill) * Math.min(1f, dt * 6f);
             dirty = true;
-        } else {
+        } else if (activeFill != dstFill) {
             activeFill = dstFill;
+            dirty = true;
         }
 
         if (state == DialState.RUNNING) {
@@ -270,24 +323,36 @@ public final class CeramicDialView extends View {
         setMeasuredDimension(size, size);
     }
 
+    private boolean isInsideDisc(float x, float y, float radiusRatio) {
+        float size = Math.min(getWidth(), getHeight());
+        float dx = x - getWidth() * 0.5f;
+        float dy = y - getHeight() * 0.5f;
+        float r = size * radiusRatio;
+        return dx * dx + dy * dy <= r * r;
+    }
+
+    private void setHovering(boolean next) {
+        if (hovering == next) {
+            return;
+        }
+        hovering = next;
+        if (!pressing) {
+            targetScale = hovering ? 1.026f : 1f;
+        }
+        ensureTicker();
+    }
+
     @Override
     public boolean onHoverEvent(MotionEvent event) {
         if (!isEnabled()) {
+            setHovering(false);
             return false;
         }
         int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_HOVER_ENTER) {
-            hovering = true;
-            if (!pressing) {
-                targetScale = 1.024f;
-                ensureTicker();
-            }
+        if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE) {
+            setHovering(isInsideDisc(event.getX(), event.getY(), 0.42f));
         } else if (action == MotionEvent.ACTION_HOVER_EXIT) {
-            hovering = false;
-            if (!pressing) {
-                targetScale = 1f;
-                ensureTicker();
-            }
+            setHovering(false);
         }
         return super.onHoverEvent(event);
     }
@@ -299,10 +364,7 @@ public final class CeramicDialView extends View {
         }
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            float dx = event.getX() - getWidth() * 0.5f;
-            float dy = event.getY() - getHeight() * 0.5f;
-            float discR = getWidth() * 0.40f;
-            if (dx * dx + dy * dy > discR * discR) {
+            if (!isInsideDisc(event.getX(), event.getY(), 0.40f)) {
                 return false;
             }
             pressing = true;
@@ -312,19 +374,16 @@ public final class CeramicDialView extends View {
         } else if (action == MotionEvent.ACTION_UP) {
             if (pressing) {
                 pressing = false;
-                targetScale = hovering ? 1.024f : 1f;
+                targetScale = hovering ? 1.026f : 1f;
                 ensureTicker();
-                float dx = event.getX() - getWidth() * 0.5f;
-                float dy = event.getY() - getHeight() * 0.5f;
-                float discR = getWidth() * 0.44f;
-                if (dx * dx + dy * dy <= discR * discR) {
+                if (isInsideDisc(event.getX(), event.getY(), 0.44f)) {
                     performClick();
                 }
             }
             return true;
         } else if (action == MotionEvent.ACTION_CANCEL) {
             pressing = false;
-            targetScale = hovering ? 1.024f : 1f;
+            targetScale = hovering ? 1.026f : 1f;
             ensureTicker();
             return true;
         }
@@ -364,6 +423,12 @@ public final class CeramicDialView extends View {
                 cx - discR * 0.6f, cy - discR, cx + discR * 0.6f, cy + discR,
                 new int[]{PorcelainTheme.AMBER_TINT_TOP, PorcelainTheme.AMBER_TINT_BOT},
                 null,
+                Shader.TileMode.CLAMP);
+
+        cachedDiscCarmine = new LinearGradient(
+                cx - discR * 0.6f, cy - discR, cx + discR * 0.6f, cy + discR,
+                new int[]{0xFFFFFFFF, PorcelainTheme.CARMINE_TINT_TOP, PorcelainTheme.CARMINE_TINT_BOT},
+                new float[]{0f, 0.62f, 1f},
                 Shader.TileMode.CLAMP);
 
         cachedContactShadow = new RadialGradient(
@@ -469,12 +534,15 @@ public final class CeramicDialView extends View {
         canvas.save();
         canvas.scale(discScale, discScale, cx, cy);
 
-        // Soft grounded contact shadow (compresses slightly when pressed)
-        if (!pressing) {
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(isActive ? cachedJadeShadow : cachedContactShadow);
-            canvas.drawCircle(cx, cy + size * 0.036f, discR * 1.14f, paint);
-            paint.setShader(null);
+        // Soft grounded contact shadow (smoothly compresses as disc depresses)
+        float shadowAlpha = 1f - 0.62f * pressFraction;
+        if (shadowAlpha > 0.02f) {
+            shadowPaint.setShader(isActive ? cachedJadeShadow : cachedContactShadow);
+            shadowPaint.setAlpha(Math.round(shadowAlpha * 255f));
+            float shadowDy = size * (0.036f * (1f - 0.55f * pressFraction) + 0.008f * hoverGlow);
+            canvas.drawCircle(cx, cy + shadowDy, discR * 1.14f, shadowPaint);
+            shadowPaint.setShader(null);
+            shadowPaint.setAlpha(255);
         }
 
         // Porcelain matte dome fill
@@ -483,6 +551,8 @@ public final class CeramicDialView extends View {
             paint.setShader(cachedDiscJade);
         } else if (state == DialState.PARKED) {
             paint.setShader(cachedDiscAmber);
+        } else if (state == DialState.MISMATCH) {
+            paint.setShader(cachedDiscCarmine);
         } else {
             paint.setShader(cachedDiscReady);
         }
@@ -496,10 +566,19 @@ public final class CeramicDialView extends View {
             paint.setColor(PorcelainTheme.withAlpha(PorcelainTheme.JADE, 0.28f));
         } else if (state == DialState.PARKED) {
             paint.setColor(PorcelainTheme.withAlpha(PorcelainTheme.AMBER, 0.30f));
+        } else if (state == DialState.MISMATCH) {
+            paint.setColor(PorcelainTheme.withAlpha(PorcelainTheme.CARMINE, 0.28f));
         } else {
             paint.setColor(0xF5FFFFFF);
         }
         canvas.drawCircle(cx, cy, discR - paint.getStrokeWidth() * 0.5f, paint);
+
+        // Eye-gaze hover focus halo around the ceramic disc
+        if (hoverGlow > 0.01f) {
+            arcPaint.setColor(PorcelainTheme.withAlpha(PorcelainTheme.JADE, 0.62f * hoverGlow));
+            arcPaint.setStrokeWidth(Math.max(2f, size * 0.0095f));
+            canvas.drawCircle(cx, cy, discR - arcPaint.getStrokeWidth() * 0.45f, arcPaint);
+        }
 
         // 6. Center Glyph / Stopwatch + Title + Subtitle
         drawDiscContent(canvas, cx, cy, discR, isActive);
@@ -508,6 +587,9 @@ public final class CeramicDialView extends View {
     }
 
     private void drawDiscContent(Canvas canvas, float cx, float cy, float discR, boolean isActive) {
+        float maxSubWidth = discR * 1.56f;
+        float maxTitleWidth = discR * 1.66f;
+
         if (state == DialState.RUNNING) {
             long elapsedMs = Math.max(0L, SystemClock.elapsedRealtime() - runningStartMs);
             long totalTenths = elapsedMs / 100L;
@@ -517,12 +599,10 @@ public final class CeramicDialView extends View {
             String sw = String.format(java.util.Locale.US, "%02d:%02d.%d", mins, secs, tenths);
 
             stopwatchPaint.setColor(PorcelainTheme.INK_PRIMARY);
-            stopwatchPaint.setTextSize(discR * 0.31f);
-            canvas.drawText(sw, cx, cy + discR * 0.04f, stopwatchPaint);
+            drawFittedText(canvas, sw, cx, cy + discR * 0.04f, stopwatchPaint, discR * 0.31f, maxTitleWidth);
 
             subPaint.setColor(PorcelainTheme.INK_MUTED);
-            subPaint.setTextSize(discR * 0.135f);
-            canvas.drawText(subText, cx, cy + discR * 0.30f, subPaint);
+            drawFittedText(canvas, subText, cx, cy + discR * 0.30f, subPaint, discR * 0.135f, maxSubWidth);
             return;
         }
 
@@ -568,13 +648,22 @@ public final class CeramicDialView extends View {
             glyphPath.lineTo(cx + gR * 0.25f, glyphCy - gR * 0.25f);
             canvas.drawPath(glyphPath, glyphPaint);
         } else if (state == DialState.MISMATCH) {
-            // Minimal padlock
-            float bw = gR * 1.4f;
-            float bh = gR * 1.0f;
-            glyphRect.set(cx - bw * 0.5f, glyphCy - bh * 0.15f, cx + bw * 0.5f, glyphCy + bh * 0.85f);
-            canvas.drawRoundRect(glyphRect, gR * 0.2f, gR * 0.2f, glyphPaint);
-            glyphRect.set(cx - gR * 0.42f, glyphCy - gR * 0.85f, cx + gR * 0.42f, glyphCy + gR * 0.05f);
-            canvas.drawArc(glyphRect, 180f, 180f, false, glyphPaint);
+            // Minimal padlock with cleanly joined shackle legs above the lock body
+            float bw = gR * 1.44f;
+            float bh = gR * 0.94f;
+            float bodyTop = glyphCy - bh * 0.08f;
+            glyphRect.set(cx - bw * 0.5f, bodyTop, cx + bw * 0.5f, bodyTop + bh);
+            canvas.drawRoundRect(glyphRect, gR * 0.22f, gR * 0.22f, glyphPaint);
+
+            float shackleR = gR * 0.42f;
+            float archCy = bodyTop - gR * 0.28f;
+            glyphPath.reset();
+            glyphPath.moveTo(cx - shackleR, bodyTop);
+            glyphPath.lineTo(cx - shackleR, archCy);
+            glyphRect.set(cx - shackleR, archCy - shackleR, cx + shackleR, archCy + shackleR);
+            glyphPath.arcTo(glyphRect, 180f, 180f, false);
+            glyphPath.lineTo(cx + shackleR, bodyTop);
+            canvas.drawPath(glyphPath, glyphPaint);
         } else if (state == DialState.OFFLINE) {
             // Minimal link chain
             canvas.save();
@@ -593,12 +682,34 @@ public final class CeramicDialView extends View {
 
         // Primary Title
         titlePaint.setColor(titleColor);
-        titlePaint.setTextSize(discR * 0.235f);
-        canvas.drawText(titleText, cx, cy + discR * 0.15f, titlePaint);
+        drawFittedText(canvas, titleText, cx, cy + discR * 0.15f, titlePaint, discR * 0.235f, maxTitleWidth);
 
         // Monospace Subtitle
         subPaint.setColor(PorcelainTheme.INK_MUTED);
-        subPaint.setTextSize(discR * 0.135f);
-        canvas.drawText(subText, cx, cy + discR * 0.40f, subPaint);
+        drawFittedText(canvas, subText, cx, cy + discR * 0.40f, subPaint, discR * 0.135f, maxSubWidth);
+    }
+
+    /** Shrinks font down to 72% if needed, then ellipsizes so text never escapes the ceramic disc. */
+    private static void drawFittedText(Canvas canvas, String text, float cx, float baselineY,
+                                       Paint p, float baseSize, float maxWidth) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        p.setTextSize(baseSize);
+        float w = p.measureText(text);
+        if (w <= maxWidth) {
+            canvas.drawText(text, cx, baselineY, p);
+            return;
+        }
+        float minSize = baseSize * 0.72f;
+        float scaled = Math.max(minSize, baseSize * (maxWidth / w));
+        p.setTextSize(scaled);
+        if (p.measureText(text) <= maxWidth) {
+            canvas.drawText(text, cx, baselineY, p);
+            return;
+        }
+        int end = p.breakText(text, true, Math.max(1f, maxWidth - p.measureText("…")), null);
+        String clipped = end > 0 ? text.substring(0, end) + "…" : "…";
+        canvas.drawText(clipped, cx, baselineY, p);
     }
 }

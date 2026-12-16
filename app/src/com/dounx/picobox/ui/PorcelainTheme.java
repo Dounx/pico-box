@@ -61,6 +61,8 @@ public final class PorcelainTheme {
 
     public static final int CARMINE = 0xFFD63B4C;
     public static final int CARMINE_DARK = 0xFF9F1239;
+    public static final int CARMINE_TINT_TOP = 0xFFFFFBFB;
+    public static final int CARMINE_TINT_BOT = 0xFFFDF0F2;
 
     public static final int OVERLAY_SCRIM = 0x52101012;
 
