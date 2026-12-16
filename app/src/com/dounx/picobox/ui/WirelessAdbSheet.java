@@ -3,9 +3,6 @@ package com.dounx.picobox.ui;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -54,13 +51,12 @@ public final class WirelessAdbSheet {
     }
 
     private final Context ctx;
-    private final FrameLayout host;
+    private final PorcelainModal modal;
     private final Callbacks callbacks;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-    private FrameLayout activeOverlay;
     private LinearLayout bodyHost;
     private AdbMdnsDiscovery discovery;
 
@@ -82,12 +78,12 @@ public final class WirelessAdbSheet {
 
     public WirelessAdbSheet(Context ctx, FrameLayout host, Callbacks callbacks) {
         this.ctx = ctx;
-        this.host = host;
+        this.modal = new PorcelainModal(ctx, host);
         this.callbacks = callbacks;
     }
 
     public boolean isShowing() {
-        return activeOverlay != null;
+        return modal.isShowing();
     }
 
     public void show() {
@@ -101,36 +97,23 @@ public final class WirelessAdbSheet {
         discoveredPairingPort = 0;
         discoveredConnectPort = 0;
 
-        FrameLayout overlay = new FrameLayout(ctx);
-        overlay.setBackgroundColor(PorcelainTheme.OVERLAY_SCRIM);
-        overlay.setClickable(true);
-        overlay.setDefaultFocusHighlightEnabled(false);
-
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(24), dp(22), dp(24), dp(22));
-        card.setBackground(PorcelainTheme.sheetSurface(ctx));
-        card.setElevation(dpF(18));
-        card.setClickable(true);
-        card.setDefaultFocusHighlightEnabled(false);
+        PorcelainControls.BoundedLinearLayout card = PorcelainControls.makeSheetCard(ctx, 24, 22, 18f);
 
         // Top row: live mDNS status eyebrow + circular × close button
         LinearLayout topRow = new LinearLayout(ctx);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(topRow);
 
         eyebrowView = new TextView(ctx);
         eyebrowView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
-        eyebrowView.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        eyebrowView.setTypeface(PorcelainTheme.SANS_BOLD);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         elp.rightMargin = dp(12);
         topRow.addView(eyebrowView, elp);
 
-        CloseCircleView closeBtn = new CloseCircleView(ctx);
-        closeBtn.setContentDescription("关闭");
-        closeBtn.setClickable(true);
-        SpatialTouch.bind(closeBtn, 1.07f, 0.93f);
+        PorcelainControls.CloseCircleView closeBtn = new PorcelainControls.CloseCircleView(ctx);
         closeBtn.setOnClickListener(v -> dismiss());
         topRow.addView(closeBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
@@ -139,45 +122,14 @@ public final class WirelessAdbSheet {
 
         bodyHost = new LinearLayout(ctx);
         bodyHost.setOrientation(LinearLayout.VERTICAL);
+        SpatialTouch.disableClipping(bodyHost);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = dp(10);
         card.addView(bodyHost, blp);
 
-        int hostW = host.getWidth() > 0
-                ? host.getWidth()
-                : ctx.getResources().getDisplayMetrics().widthPixels;
-        int cardW = Math.min(dp(372), Math.max(dp(280), hostW - dp(32)));
-
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.gravity = Gravity.CENTER;
-        int m = dp(16);
-        clp.setMargins(m, m, m, m);
-        overlay.addView(card, clp);
-
         renderBody();
-        SpatialTouch.suppressDefaultHighlight(overlay);
-
-        overlay.setAlpha(0f);
-        card.setAlpha(0f);
-        card.setTranslationY(dpF(20));
-        card.setScaleX(0.97f);
-        card.setScaleY(0.97f);
-
-        host.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        activeOverlay = overlay;
-
-        overlay.animate().alpha(1f).setDuration(190).start();
-        card.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(250)
-                .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                .start();
+        modal.present(card, Gravity.CENTER, 280, 372, 0.85f, () -> false, null);
 
         discovery = new AdbMdnsDiscovery(ctx, (pairPort, connectPort) -> {
             discoveredPairingPort = pairPort;
@@ -197,30 +149,15 @@ public final class WirelessAdbSheet {
             discovery.stop();
             discovery = null;
         }
-        if (activeOverlay == null) {
+        if (!modal.isShowing()) {
             return;
         }
         hideKeyboard();
-        final FrameLayout overlay = activeOverlay;
-        activeOverlay = null;
-        View card = overlay.getChildCount() > 0 ? overlay.getChildAt(0) : null;
-        if (card != null) {
-            card.animate()
-                    .translationY(dpF(14))
-                    .alpha(0f)
-                    .setDuration(150)
-                    .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                    .start();
-        }
-        overlay.animate()
-                .alpha(0f)
-                .setDuration(160)
-                .withEndAction(() -> host.removeView(overlay))
-                .start();
+        modal.dismiss();
     }
 
     private void onMdnsPortsUpdated() {
-        if (activeOverlay == null) {
+        if (!modal.isShowing()) {
             return;
         }
         updateEyebrow();
@@ -622,8 +559,9 @@ public final class WirelessAdbSheet {
     private void hideKeyboard() {
         try {
             InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null && activeOverlay != null) {
-                imm.hideSoftInputFromWindow(activeOverlay.getWindowToken(), 0);
+            View overlay = modal.getOverlayView();
+            if (imm != null && overlay != null) {
+                imm.hideSoftInputFromWindow(overlay.getWindowToken(), 0);
             }
         } catch (Exception ignored) {
         }
@@ -660,17 +598,7 @@ public final class WirelessAdbSheet {
     }
 
     private TextView makePill(String text, int bg, int fg, int minHeightDp, Runnable onClick) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f);
-        tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        tv.setTextColor(fg);
-        tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(dp(minHeightDp));
-        tv.setBackground(PorcelainTheme.pill(ctx, bg, 0));
-        tv.setPadding(dp(18), dp(10), dp(18), dp(10));
-        tv.setClickable(true);
-        SpatialTouch.bind(tv);
+        TextView tv = PorcelainControls.makePillButton(ctx, text, bg, fg, minHeightDp, 0, 18, 10, 13.8f);
         tv.setOnClickListener(v -> onClick.run());
         return tv;
     }
@@ -715,34 +643,6 @@ public final class WirelessAdbSheet {
         @Override
         public void afterTextChanged(Editable s) {
             after.run();
-        }
-    }
-
-    private static final class CloseCircleView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-
-        CloseCircleView(Context context) {
-            super(context);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeWidth(PorcelainTheme.dpF(context, 2.2f));
-            paint.setColor(PorcelainTheme.INK_SECONDARY);
-            setBackground(PorcelainTheme.pill(context, PorcelainTheme.SURFACE_WELL, 0));
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
-            float c = Math.min(getWidth(), getHeight()) * 0.13f;
-            path.reset();
-            path.moveTo(cx - c, cy - c);
-            path.lineTo(cx + c, cy + c);
-            path.moveTo(cx + c, cy - c);
-            path.lineTo(cx - c, cy + c);
-            canvas.drawPath(path, paint);
         }
     }
 }

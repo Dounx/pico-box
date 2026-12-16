@@ -124,11 +124,10 @@ public final class OnboardingSheet {
     private static final long POLL_INTERVAL_MS = 1200L;
 
     private final Context ctx;
-    private final FrameLayout host;
+    private final PorcelainModal modal;
     private final Callbacks callbacks;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private FrameLayout activeOverlay;
     private View[] progressSegments;
     private LinearLayout bodyHost;
     private IconCircleView prevBtn;
@@ -142,7 +141,7 @@ public final class OnboardingSheet {
     private final Runnable pollTask = new Runnable() {
         @Override
         public void run() {
-            if (activeOverlay == null) {
+            if (!modal.isShowing()) {
                 return;
             }
             refreshFromCallbacks(false);
@@ -156,19 +155,15 @@ public final class OnboardingSheet {
 
     public OnboardingSheet(Context ctx, FrameLayout host, Callbacks callbacks) {
         this.ctx = ctx;
-        this.host = host;
+        this.modal = new PorcelainModal(ctx, host);
         this.callbacks = callbacks;
     }
 
     public boolean isShowing() {
-        return activeOverlay != null;
+        return modal.isShowing();
     }
 
     public void show() {
-        if (activeOverlay != null) {
-            host.removeView(activeOverlay);
-            activeOverlay = null;
-        }
         handler.removeCallbacks(pollTask);
 
         state = callbacks != null ? callbacks.queryLiveState() : emptyState();
@@ -176,21 +171,14 @@ public final class OnboardingSheet {
         lastRenderedKey = -1;
         lastRenderedStep = -1;
 
-        FrameLayout overlay = new FrameLayout(ctx);
-        overlay.setBackgroundColor(PorcelainTheme.OVERLAY_SCRIM);
-        overlay.setClickable(true);
-        overlay.setOnClickListener(v -> dismiss(false));
-        overlay.setDefaultFocusHighlightEnabled(false);
+        PorcelainControls.BoundedLinearLayout card = PorcelainControls.makeSheetCard(ctx, 24, 20, 16f);
 
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(24), dp(20), dp(24), dp(22));
-        card.setBackground(PorcelainTheme.sheetSurface(ctx));
-        card.setElevation(dpF(16));
-        card.setClickable(true);
-        card.setDefaultFocusHighlightEnabled(false);
+        // Top row: 4 progress bars + explicit circular × close button for gaze+pinch
+        LinearLayout topRow = new LinearLayout(ctx);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(topRow);
 
-        // Top bar: 4 clean full-width progress bars
         LinearLayout bars = new LinearLayout(ctx);
         bars.setOrientation(LinearLayout.HORIZONTAL);
         bars.setGravity(Gravity.CENTER_VERTICAL);
@@ -222,15 +210,25 @@ public final class OnboardingSheet {
             }
             bars.addView(hit, hlp);
         }
-        card.addView(bars, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams barsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        barsLp.rightMargin = dp(12);
+        topRow.addView(bars, barsLp);
+
+        PorcelainControls.CloseCircleView closeBtn = new PorcelainControls.CloseCircleView(ctx);
+        closeBtn.setOnClickListener(v -> dismiss(false));
+        topRow.addView(closeBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        card.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Open, airy step content directly on the porcelain card (zero nested boxes)
         bodyHost = new LinearLayout(ctx);
         bodyHost.setOrientation(LinearLayout.VERTICAL);
+        SpatialTouch.disableClipping(bodyHost);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bodyLp.topMargin = dp(20);
+        bodyLp.topMargin = dp(18);
         bodyLp.bottomMargin = dp(24);
         card.addView(bodyHost, bodyLp);
 
@@ -238,6 +236,7 @@ public final class OnboardingSheet {
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(footer);
 
         prevBtn = new IconCircleView(ctx, IconCircleView.ICON_PREV);
         prevBtn.setContentDescription("上一步");
@@ -272,47 +271,14 @@ public final class OnboardingSheet {
         card.addView(footer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        int hostW = host.getWidth() > 0
-                ? host.getWidth()
-                : ctx.getResources().getDisplayMetrics().widthPixels;
-        int cardW = Math.min(dp(360), Math.max(dp(260), hostW - dp(32)));
-
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.gravity = Gravity.CENTER;
-        int m = dp(16);
-        clp.setMargins(m, m, m, m);
-        overlay.addView(card, clp);
-
         render(false);
-        SpatialTouch.suppressDefaultHighlight(overlay);
-
-        overlay.setAlpha(0f);
-        card.setAlpha(0f);
-        card.setTranslationY(dpF(20));
-        card.setScaleX(0.97f);
-        card.setScaleY(0.97f);
-
-        host.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        activeOverlay = overlay;
-
-        overlay.animate().alpha(1f).setDuration(190).start();
-        card.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(260)
-                .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                .start();
-
+        modal.present(card, Gravity.CENTER, 260, 368, 0.85f, null, () -> dismiss(false));
         handler.postDelayed(pollTask, POLL_INTERVAL_MS);
     }
 
     /** Push fresh live state from MainActivity (e.g. onResume or Shizuku callback). */
     public void refreshFromCallbacks(boolean force) {
-        if (activeOverlay == null || callbacks == null) {
+        if (!modal.isShowing() || callbacks == null) {
             return;
         }
         LiveState next = callbacks.queryLiveState();
@@ -327,25 +293,10 @@ public final class OnboardingSheet {
 
     public void dismiss(boolean completed) {
         handler.removeCallbacks(pollTask);
-        if (activeOverlay == null) {
+        if (!modal.isShowing()) {
             return;
         }
-        final FrameLayout overlay = activeOverlay;
-        activeOverlay = null;
-        View card = overlay.getChildCount() > 0 ? overlay.getChildAt(0) : null;
-        if (card != null) {
-            card.animate()
-                    .translationY(dpF(16))
-                    .alpha(0f)
-                    .setDuration(160)
-                    .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                    .start();
-        }
-        overlay.animate()
-                .alpha(0f)
-                .setDuration(170)
-                .withEndAction(() -> host.removeView(overlay))
-                .start();
+        modal.dismiss();
         if (callbacks != null) {
             callbacks.onDismissed(completed);
         }
@@ -584,17 +535,7 @@ public final class OnboardingSheet {
     }
 
     private TextView makeActionButton(String text, int bg, int fg, Runnable onClick) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        tv.setTextColor(fg);
-        tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(dp(50));
-        tv.setBackground(PorcelainTheme.pill(ctx, bg, 0));
-        tv.setPadding(dp(20), dp(12), dp(20), dp(12));
-        tv.setClickable(true);
-        SpatialTouch.bind(tv);
+        TextView tv = PorcelainControls.makePillButton(ctx, text, bg, fg, 50, 0, 20, 12, 14f);
         tv.setOnClickListener(v -> onClick.run());
         return tv;
     }

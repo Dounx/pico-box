@@ -2,7 +2,6 @@
 package com.dounx.picobox.ui;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -47,47 +46,31 @@ public class PorcelainSheet {
     }
 
     private final Context ctx;
-    private final FrameLayout host;
-    private FrameLayout activeOverlay;
+    private final PorcelainModal modal;
 
     public PorcelainSheet(Context ctx, FrameLayout host) {
         this.ctx = ctx;
-        this.host = host;
+        this.modal = new PorcelainModal(ctx, host);
     }
 
     public boolean isShowing() {
-        return activeOverlay != null;
+        return modal.isShowing();
     }
 
     public void dismiss() {
-        if (activeOverlay == null) {
-            return;
-        }
-        final FrameLayout overlay = activeOverlay;
-        activeOverlay = null;
-        View card = overlay.getChildCount() > 0 ? overlay.getChildAt(0) : null;
-        if (card != null) {
-            card.animate()
-                    .translationY(PorcelainTheme.dpF(ctx, 18f))
-                    .alpha(0f)
-                    .setDuration(170)
-                    .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                    .start();
-        }
-        overlay.animate()
-                .alpha(0f)
-                .setDuration(180)
-                .withEndAction(() -> host.removeView(overlay))
-                .start();
+        modal.dismiss();
     }
 
     /** Show key-value device/environment telemetry bottom sheet. */
     public void showInfoSheet(String title, List<RowItem> rows) {
-        LinearLayout card = makeCard();
+        PorcelainControls.BoundedLinearLayout card = PorcelainControls.makeSheetCard(ctx, 18, 18, 14f);
         card.addView(makeSheetHeader(title, "完成", this::dismiss));
 
         ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.setDefaultFocusHighlightEnabled(false);
+
         LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
 
@@ -96,26 +79,26 @@ public class PorcelainSheet {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            int vp = PorcelainTheme.dp(ctx, 9f);
-            row.setPadding(0, vp, 0, vp);
+            int vp = PorcelainTheme.dp(ctx, 10f);
+            row.setPadding(PorcelainTheme.dp(ctx, 4f), vp, PorcelainTheme.dp(ctx, 4f), vp);
 
             TextView k = new TextView(ctx);
             k.setText(r.label);
-            k.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            k.setTypeface(Typeface.MONOSPACE);
+            k.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            k.setTypeface(PorcelainTheme.MONO_REGULAR);
             k.setTextColor(PorcelainTheme.INK_MUTED);
             row.addView(k, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             TextView v = new TextView(ctx);
             v.setText(r.value);
-            v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            v.setTypeface(Typeface.MONOSPACE);
+            v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            v.setTypeface(PorcelainTheme.MONO_REGULAR);
             v.setTextColor(r.valueColor != 0 ? r.valueColor : PorcelainTheme.INK_PRIMARY);
             v.setGravity(Gravity.END);
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            vlp.leftMargin = PorcelainTheme.dp(ctx, 12f);
+            vlp.leftMargin = PorcelainTheme.dp(ctx, 16f);
             row.addView(v, vlp);
 
             list.addView(row);
@@ -128,22 +111,31 @@ public class PorcelainSheet {
             }
         }
         sv.addView(list);
-        card.addView(sv);
+        card.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        present(card, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        modal.present(card, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 240, 368, 0.80f, null, null);
     }
 
     /** Show clean action list bottom sheet (triggered by top-right ⋯ or Shizuku helper). */
     public void showActionSheet(String title, List<ActionItem> actions) {
-        LinearLayout card = makeCard();
+        PorcelainControls.BoundedLinearLayout card = PorcelainControls.makeSheetCard(ctx, 16, 18, 14f);
         card.addView(makeSheetHeader(title, "关闭", this::dismiss));
 
         ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.setDefaultFocusHighlightEnabled(false);
+        sv.setClipToPadding(false);
+        int svPad = PorcelainTheme.dp(ctx, 4f);
+        sv.setPadding(svPad, svPad, svPad, svPad);
+
         LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
+        SpatialTouch.disableClipping(list);
 
-        for (ActionItem item : actions) {
+        for (int i = 0; i < actions.size(); i++) {
+            ActionItem item = actions.get(i);
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -154,7 +146,7 @@ public class PorcelainSheet {
             row.setBackground(PorcelainTheme.roundedRect(ctx, PorcelainTheme.SURFACE_WHITE,
                     PorcelainTheme.BORDER_SUBTLE, 14f));
             row.setClickable(true);
-            SpatialTouch.bind(row, 1.022f, 0.97f);
+            SpatialTouch.bind(row, 1.02f, 0.975f);
             row.setOnClickListener(v -> {
                 dismiss();
                 if (item.onClick != null) {
@@ -165,7 +157,7 @@ public class PorcelainSheet {
             TextView t = new TextView(ctx);
             t.setText(item.label);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            t.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            t.setTypeface(PorcelainTheme.SANS_BOLD);
             t.setTextColor(item.toneColor != 0 ? item.toneColor : PorcelainTheme.INK_PRIMARY);
             row.addView(t);
 
@@ -182,53 +174,66 @@ public class PorcelainSheet {
 
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = PorcelainTheme.dp(ctx, 10f);
+            if (i < actions.size() - 1) {
+                rlp.bottomMargin = PorcelainTheme.dp(ctx, 10f);
+            }
             list.addView(row, rlp);
         }
 
         sv.addView(list);
-        card.addView(sv);
+        card.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        present(card, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        modal.present(card, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 240, 368, 0.80f, null, null);
     }
 
-    /** Show destructive-action confirmation modal (Reboot / Clear PARKED). */
+    /** Show destructive-action confirmation modal (Reboot / Clear PARKED / GMS). */
     public void showConfirm(String title, String message, String confirmLabel,
                             int confirmBgColor, Runnable onConfirm) {
-        LinearLayout card = makeCard();
-        int pad = PorcelainTheme.dp(ctx, 22f);
-        card.setPadding(pad, pad, pad, pad);
+        PorcelainControls.BoundedLinearLayout card = PorcelainControls.makeSheetCard(ctx, 22, 22, 16f);
 
         TextView t = new TextView(ctx);
         t.setText(title);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        t.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        t.setTypeface(PorcelainTheme.SANS_BOLD);
         t.setTextColor(PorcelainTheme.INK_PRIMARY);
         card.addView(t);
+
+        ScrollView msgScroll = new ScrollView(ctx);
+        msgScroll.setVerticalScrollBarEnabled(false);
+        msgScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        msgScroll.setDefaultFocusHighlightEnabled(false);
 
         TextView m = new TextView(ctx);
         m.setText(message);
         m.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         m.setTextColor(PorcelainTheme.INK_SECONDARY);
         m.setLineSpacing(PorcelainTheme.dpF(ctx, 3f), 1f);
+        msgScroll.addView(m);
+
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         mlp.topMargin = PorcelainTheme.dp(ctx, 8f);
         mlp.bottomMargin = PorcelainTheme.dp(ctx, 18f);
-        card.addView(m, mlp);
+        card.addView(msgScroll, mlp);
 
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(btnRow);
 
-        TextView cancel = makePillButton("取消", PorcelainTheme.SURFACE_STONE, PorcelainTheme.INK_SECONDARY);
+        TextView cancel = PorcelainControls.makePillButton(
+                ctx, "取消", PorcelainTheme.SURFACE_STONE, PorcelainTheme.INK_SECONDARY,
+                46, 92, 20, 11, 13.5f);
         cancel.setOnClickListener(v -> dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.rightMargin = PorcelainTheme.dp(ctx, 12f);
         btnRow.addView(cancel, clp);
 
-        TextView ok = makePillButton(confirmLabel, confirmBgColor, PorcelainTheme.SURFACE_WHITE);
+        TextView ok = PorcelainControls.makePillButton(
+                ctx, confirmLabel, confirmBgColor, PorcelainTheme.SURFACE_WHITE,
+                46, 92, 20, 11, 13.5f);
         ok.setOnClickListener(v -> {
             dismiss();
             if (onConfirm != null) {
@@ -238,111 +243,28 @@ public class PorcelainSheet {
         btnRow.addView(ok);
 
         card.addView(btnRow);
-        present(card, Gravity.CENTER);
-    }
-
-    private LinearLayout makeCard() {
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.VERTICAL);
-        int pad = PorcelainTheme.dp(ctx, 18f);
-        card.setPadding(pad, pad, pad, pad);
-        card.setBackground(PorcelainTheme.sheetSurface(ctx));
-        card.setElevation(PorcelainTheme.dpF(ctx, 14f));
-        card.setClickable(true); // absorb clicks
-        card.setDefaultFocusHighlightEnabled(false);
-        return card;
+        modal.present(card, Gravity.CENTER, 260, 368, 0.80f, null, null);
     }
 
     private LinearLayout makeSheetHeader(String title, String closeLabel, Runnable onClose) {
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(PorcelainTheme.dp(ctx, 4f), 0, PorcelainTheme.dp(ctx, 4f), PorcelainTheme.dp(ctx, 12f));
+        header.setPadding(PorcelainTheme.dp(ctx, 6f), 0, PorcelainTheme.dp(ctx, 4f), PorcelainTheme.dp(ctx, 12f));
+        SpatialTouch.disableClipping(header);
 
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        t.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        t.setTypeface(PorcelainTheme.SANS_BOLD);
         t.setTextColor(PorcelainTheme.INK_PRIMARY);
         header.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView close = new TextView(ctx);
-        close.setText(closeLabel);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        close.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        close.setTextColor(PorcelainTheme.INK_SECONDARY);
-        close.setGravity(Gravity.CENTER);
-        close.setMinHeight(PorcelainTheme.dp(ctx, 44f));
-        close.setMinWidth(PorcelainTheme.dp(ctx, 68f));
-        close.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.SURFACE_STONE, 0));
-        close.setPadding(PorcelainTheme.dp(ctx, 16f), PorcelainTheme.dp(ctx, 10f),
-                PorcelainTheme.dp(ctx, 16f), PorcelainTheme.dp(ctx, 10f));
-        close.setClickable(true);
-        SpatialTouch.bind(close);
+        TextView close = PorcelainControls.makePillButton(
+                ctx, closeLabel, PorcelainTheme.SURFACE_STONE, PorcelainTheme.INK_SECONDARY,
+                44, 68, 16, 10, 13f);
         close.setOnClickListener(v -> onClose.run());
         header.addView(close);
         return header;
-    }
-
-    private TextView makePillButton(String text, int bg, int fg) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        tv.setTextColor(fg);
-        tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(PorcelainTheme.dp(ctx, 46f));
-        tv.setMinWidth(PorcelainTheme.dp(ctx, 92f));
-        tv.setBackground(PorcelainTheme.pill(ctx, bg, 0));
-        tv.setPadding(PorcelainTheme.dp(ctx, 20f), PorcelainTheme.dp(ctx, 11f),
-                PorcelainTheme.dp(ctx, 20f), PorcelainTheme.dp(ctx, 11f));
-        tv.setClickable(true);
-        SpatialTouch.bind(tv);
-        return tv;
-    }
-
-    private void present(View card, int gravity) {
-        if (activeOverlay != null) {
-            host.removeView(activeOverlay);
-            activeOverlay = null;
-        }
-        FrameLayout overlay = new FrameLayout(ctx);
-        overlay.setBackgroundColor(PorcelainTheme.OVERLAY_SCRIM);
-        overlay.setClickable(true);
-        overlay.setDefaultFocusHighlightEnabled(false);
-        overlay.setOnClickListener(v -> dismiss());
-
-        int hostW = host.getWidth() > 0
-                ? host.getWidth()
-                : ctx.getResources().getDisplayMetrics().widthPixels;
-        int maxW = Math.min(PorcelainTheme.dp(ctx, 360f),
-                Math.max(PorcelainTheme.dp(ctx, 240f), hostW - PorcelainTheme.dp(ctx, 32f)));
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                maxW > 0 ? maxW : ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.gravity = gravity;
-        int m = PorcelainTheme.dp(ctx, 16f);
-        clp.setMargins(m, m, m, m);
-        overlay.addView(card, clp);
-
-        overlay.setAlpha(0f);
-        card.setAlpha(0f);
-        card.setTranslationY(PorcelainTheme.dpF(ctx, 22f));
-        card.setScaleX(0.97f);
-        card.setScaleY(0.97f);
-
-        host.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        activeOverlay = overlay;
-
-        overlay.animate().alpha(1f).setDuration(190).start();
-        card.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(260)
-                .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                .start();
     }
 }

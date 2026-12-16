@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.pm.PackageInstaller;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Handler;
@@ -53,13 +52,12 @@ public final class UpdateSheet {
     }
 
     private final Context ctx;
-    private final FrameLayout host;
+    private final PorcelainModal modal;
     private final Callbacks callbacks;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelDownload = new AtomicBoolean(false);
 
-    private FrameLayout activeOverlay;
     private TextView currentVersionView;
     private TextView stableTab;
     private TextView latestTab;
@@ -92,7 +90,7 @@ public final class UpdateSheet {
 
     public UpdateSheet(Context ctx, FrameLayout host, Callbacks callbacks) {
         this.ctx = ctx;
-        this.host = host;
+        this.modal = new PorcelainModal(ctx, host);
         this.callbacks = callbacks;
         this.selectedChannel = UpdateController.getSelectedChannel(ctx);
         this.installListener = (sessionId, status, rawMessage, friendlyMessage) -> mainHandler.post(() -> {
@@ -123,7 +121,7 @@ public final class UpdateSheet {
     }
 
     public boolean isShowing() {
-        return activeOverlay != null;
+        return modal.isShowing();
     }
 
     public void show(UpdateController.CheckResult cachedResult) {
@@ -158,25 +156,7 @@ public final class UpdateSheet {
         if (phase == Phase.DOWNLOADING) {
             cancelDownload.set(true);
         }
-        if (activeOverlay == null) {
-            return;
-        }
-        final FrameLayout overlay = activeOverlay;
-        activeOverlay = null;
-        View card = overlay.getChildCount() > 0 ? overlay.getChildAt(0) : null;
-        if (card != null) {
-            card.animate()
-                    .translationY(dpF(18))
-                    .alpha(0f)
-                    .setDuration(170)
-                    .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                    .start();
-        }
-        overlay.animate()
-                .alpha(0f)
-                .setDuration(180)
-                .withEndAction(() -> host.removeView(overlay))
-                .start();
+        modal.dismiss();
     }
 
     public void destroy() {
@@ -189,28 +169,13 @@ public final class UpdateSheet {
     // -------------------------------------------------------------- build UI
 
     private void buildOverlay() {
-        FrameLayout overlay = new FrameLayout(ctx);
-        overlay.setBackgroundColor(PorcelainTheme.OVERLAY_SCRIM);
-        overlay.setClickable(true);
-        overlay.setDefaultFocusHighlightEnabled(false);
-        overlay.setOnClickListener(v -> {
-            if (phase != Phase.DOWNLOADING && phase != Phase.INSTALLING) {
-                dismiss();
-            }
-        });
-
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(22), dp(20), dp(22), dp(20));
-        card.setBackground(PorcelainTheme.sheetSurface(ctx));
-        card.setElevation(dpF(18));
-        card.setClickable(true);
-        card.setDefaultFocusHighlightEnabled(false);
+        PorcelainControls.BoundedLinearLayout card = PorcelainControls.makeSheetCard(ctx, 22, 20, 18f);
 
         // Header row: title + version + close button
         LinearLayout topRow = new LinearLayout(ctx);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(topRow);
 
         LinearLayout titleCol = new LinearLayout(ctx);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -235,10 +200,7 @@ public final class UpdateSheet {
         topRow.addView(titleCol, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        CloseCircleView closeBtn = new CloseCircleView(ctx);
-        closeBtn.setContentDescription("关闭");
-        closeBtn.setClickable(true);
-        SpatialTouch.bind(closeBtn, 1.07f, 0.93f);
+        PorcelainControls.CloseCircleView closeBtn = new PorcelainControls.CloseCircleView(ctx);
         closeBtn.setOnClickListener(v -> dismiss());
         topRow.addView(closeBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
         card.addView(topRow, new LinearLayout.LayoutParams(
@@ -444,6 +406,7 @@ public final class UpdateSheet {
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(btnRow);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         brLp.topMargin = dp(16);
@@ -462,51 +425,9 @@ public final class UpdateSheet {
 
         card.addView(btnRow, brLp);
 
-        int hostW = host.getWidth() > 0
-                ? host.getWidth()
-                : ctx.getResources().getDisplayMetrics().widthPixels;
-        int hostH = host.getHeight() > 0
-                ? host.getHeight()
-                : ctx.getResources().getDisplayMetrics().heightPixels;
-        int cardW = Math.min(dp(396), Math.max(dp(290), hostW - dp(32)));
-        int maxH = Math.max(dp(320), hostH - dp(40));
-
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.gravity = Gravity.CENTER;
-        int m = dp(16);
-        clp.setMargins(m, m, m, m);
-        overlay.addView(card, clp);
-
-        // Clamp card height to viewport so bodyScroll scrolls smoothly if needed
-        card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
-            if (b - t > maxH && card.getLayoutParams().height != maxH) {
-                ViewGroup.LayoutParams lp = card.getLayoutParams();
-                lp.height = maxH;
-                card.setLayoutParams(lp);
-            }
-        });
-
-        SpatialTouch.suppressDefaultHighlight(overlay);
-        overlay.setAlpha(0f);
-        card.setAlpha(0f);
-        card.setTranslationY(dpF(20));
-        card.setScaleX(0.97f);
-        card.setScaleY(0.97f);
-
-        host.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        activeOverlay = overlay;
-
-        overlay.animate().alpha(1f).setDuration(190).start();
-        card.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(250)
-                .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
-                .start();
+        modal.present(card, Gravity.CENTER, 290, 396, 0.88f,
+                () -> phase != Phase.DOWNLOADING && phase != Phase.INSTALLING,
+                this::dismiss);
     }
 
     private TextView makeSegmentTab(String text, Runnable onClick) {
@@ -521,19 +442,7 @@ public final class UpdateSheet {
     }
 
     private TextView makePillButton(String text, int bg, int fg) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f);
-        tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        tv.setTextColor(fg);
-        tv.setGravity(Gravity.CENTER);
-        tv.setMinHeight(dp(46));
-        tv.setMinWidth(dp(96));
-        tv.setBackground(PorcelainTheme.pill(ctx, bg, 0));
-        tv.setPadding(dp(20), dp(11), dp(20), dp(11));
-        tv.setClickable(true);
-        SpatialTouch.bind(tv);
-        return tv;
+        return PorcelainControls.makePillButton(ctx, text, bg, fg, 46, 96, 20, 11, 13.2f);
     }
 
     // --------------------------------------------------------- state render
@@ -595,7 +504,7 @@ public final class UpdateSheet {
     }
 
     private void renderState() {
-        if (activeOverlay == null || statusTitleView == null) {
+        if (!modal.isShowing() || statusTitleView == null) {
             return;
         }
         String chName = UpdateController.channelDisplayName(selectedChannel);
@@ -826,7 +735,7 @@ public final class UpdateSheet {
             try {
                 File apk = UpdateController.downloadAndVerify(ctx, rel, cancelDownload, (done, total) -> {
                     mainHandler.post(() -> {
-                        if (phase != Phase.DOWNLOADING || activeOverlay == null) {
+                        if (phase != Phase.DOWNLOADING || !modal.isShowing()) {
                             return;
                         }
                         if (total > 0) {
@@ -944,39 +853,6 @@ public final class UpdateSheet {
                 rect.set(0, 0, fw, h);
                 canvas.drawRoundRect(rect, r, r, fillPaint);
             }
-        }
-    }
-
-    /** Tactile circular close button (matches WirelessAdbSheet). */
-    private static final class CloseCircleView extends View {
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path xPath = new Path();
-        private final float d;
-
-        CloseCircleView(Context ctx) {
-            super(ctx);
-            this.d = ctx.getResources().getDisplayMetrics().density;
-            bgPaint.setColor(PorcelainTheme.SURFACE_STONE);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeCap(Paint.Cap.ROUND);
-            strokePaint.setStrokeWidth(1.8f * d);
-            strokePaint.setColor(PorcelainTheme.INK_SECONDARY);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
-            float r = Math.min(cx, cy) - 2f * d;
-            canvas.drawCircle(cx, cy, r, bgPaint);
-            float arm = 5.5f * d;
-            xPath.reset();
-            xPath.moveTo(cx - arm, cy - arm);
-            xPath.lineTo(cx + arm, cy + arm);
-            xPath.moveTo(cx + arm, cy - arm);
-            xPath.lineTo(cx - arm, cy + arm);
-            canvas.drawPath(xPath, strokePaint);
         }
     }
 }
