@@ -14,6 +14,8 @@ import android.util.Log;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import rikka.shizuku.Shizuku;
@@ -41,6 +43,7 @@ public class ShizukuShell {
 
     private final Context appContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService bindExecutor = Executors.newSingleThreadExecutor();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
     private volatile IPicoShell shell;
@@ -52,6 +55,17 @@ public class ShizukuShell {
     private ServiceConnection serviceConnection;
 
     private final Shizuku.OnBinderReceivedListener binderListener = this::onShizukuBinderReceived;
+    private final Shizuku.OnBinderDeadListener binderDeadListener = this::onShizukuBinderDead;
+    private final Shizuku.OnRequestPermissionResultListener permissionListener =
+            (requestCode, grantResult) -> {
+                if (requestCode == REQUEST_PERMISSION_CODE) {
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                        lastError = "";
+                        mainHandler.post(this::ensureBoundAsync);
+                    }
+                    notifyChanged();
+                }
+            };
 
     public ShizukuShell(Context context) {
         this.appContext = context.getApplicationContext();
@@ -60,8 +74,10 @@ public class ShizukuShell {
     public void start() {
         try {
             Shizuku.addBinderReceivedListenerSticky(binderListener);
+            Shizuku.addBinderDeadListener(binderDeadListener);
+            Shizuku.addRequestPermissionResultListener(permissionListener);
         } catch (Throwable t) {
-            Log.w(TAG, "addBinderReceivedListenerSticky failed", t);
+            Log.w(TAG, "register Shizuku listeners failed", t);
         }
         onShizukuBinderReceived();
     }
@@ -69,9 +85,12 @@ public class ShizukuShell {
     public void stop() {
         try {
             Shizuku.removeBinderReceivedListener(binderListener);
+            Shizuku.removeBinderDeadListener(binderDeadListener);
+            Shizuku.removeRequestPermissionResultListener(permissionListener);
         } catch (Throwable ignored) {
         }
         unbind(false);
+        bindExecutor.shutdownNow();
     }
 
     public void addListener(Listener l) {
@@ -97,8 +116,14 @@ public class ShizukuShell {
 
     private void onShizukuBinderReceived() {
         if (binderAlive() && hasPermission()) {
-            mainHandler.post(() -> ensureBoundAsync());
+            mainHandler.post(this::ensureBoundAsync);
         }
+        notifyChanged();
+    }
+
+    private void onShizukuBinderDead() {
+        shell = null;
+        lastError = "Shizuku 服务已停止";
         notifyChanged();
     }
 
@@ -290,23 +315,26 @@ public class ShizukuShell {
             });
         }
         // Release the "binding" flag shortly after the latch resolves.
-        new Thread(() -> {
-            CountDownLatch l;
-            synchronized (ShizukuShell.this) {
-                l = bindLatch;
-            }
-            try {
-                if (l != null) {
-                    l.await(BIND_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        if (!bindExecutor.isShutdown()) {
+            bindExecutor.execute(() -> {
+                CountDownLatch l;
+                synchronized (ShizukuShell.this) {
+                    l = bindLatch;
                 }
-            } catch (InterruptedException ignored) {
-            }
-            synchronized (ShizukuShell.this) {
-                binding = false;
-                bindLatch = null;
-            }
-            notifyChanged();
-        }, "pico-bind-waiter").start();
+                try {
+                    if (l != null) {
+                        l.await(BIND_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    }
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                synchronized (ShizukuShell.this) {
+                    binding = false;
+                    bindLatch = null;
+                }
+                notifyChanged();
+            });
+        }
     }
 
     public void unbind(boolean remove) {

@@ -12,6 +12,7 @@ import java.net.NetworkInterface;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,8 +42,8 @@ public final class AdbMdnsDiscovery {
     private final Executor mainExecutor = mainHandler::post;
 
     private final Map<String, NsdManager.ServiceInfoCallback> activeCallbacks = new HashMap<>();
-    private final Map<String, Integer> pairingServices = new HashMap<>();
-    private final Map<String, Integer> connectServices = new HashMap<>();
+    private final Map<String, Integer> pairingServices = new LinkedHashMap<>();
+    private final Map<String, Integer> connectServices = new LinkedHashMap<>();
 
     private NsdManager.DiscoveryListener pairingDiscovery;
     private NsdManager.DiscoveryListener connectDiscovery;

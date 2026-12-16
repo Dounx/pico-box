@@ -12,9 +12,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -250,7 +248,7 @@ public class GmsController {
         boolean haveValidZip = false;
         if (zipFile.isFile() && zipFile.length() > 100_000_000L) {
             emit(progress, "校验已缓存 GApps…", "[*] 校验本地缓存 " + zipFile.getName() + " SHA-256…", log);
-            if (GAPPS_SHA256.equalsIgnoreCase(sha256File(zipFile))) {
+            if (GAPPS_SHA256.equalsIgnoreCase(IoUtils.sha256File(zipFile))) {
                 haveValidZip = true;
                 log.append("[+] 本地 GApps 校验通过。\n");
             } else {
@@ -275,7 +273,7 @@ public class GmsController {
                     "[*] 正在下载官方 Android 16 arm64 MindTheGapps（约 500 MB，需可访问 GitHub 网络）…", log);
             downloadFile(GAPPS_URL, zipFile, progress);
             emit(progress, "校验 GApps SHA-256…", "[*] 下载完成，正在校验 SHA-256…", log);
-            String actual = sha256File(zipFile);
+            String actual = IoUtils.sha256File(zipFile);
             if (!GAPPS_SHA256.equalsIgnoreCase(actual)) {
                 zipFile.delete();
                 throw new IllegalStateException("GApps SHA-256 校验失败\n期望: " + GAPPS_SHA256 + "\n实际: " + actual);
@@ -469,7 +467,12 @@ public class GmsController {
 
     private static void downloadFile(String urlStr, File dest, Progress progress) throws Exception {
         File part = new File(dest.getParentFile(), dest.getName() + ".part");
-        HttpURLConnection conn = openWithRedirects(urlStr);
+        HttpURLConnection conn = IoUtils.openHttpsWithRedirects(urlStr, false, 30_000, 60_000);
+        if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+            int code = conn.getResponseCode();
+            conn.disconnect();
+            throw new IllegalStateException("下载失败 HTTP " + code + "（请确认头显网络可访问 GitHub）");
+        }
         try {
             long total = conn.getContentLengthLong();
             long downloaded = 0;
@@ -508,36 +511,6 @@ public class GmsController {
         }
     }
 
-    private static HttpURLConnection openWithRedirects(String urlStr) throws Exception {
-        String cur = urlStr;
-        for (int hops = 0; hops < 8; hops++) {
-            HttpURLConnection conn = (HttpURLConnection) URI.create(cur).toURL().openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(30_000);
-            conn.setReadTimeout(60_000);
-            conn.setRequestProperty("User-Agent", "PicoBox/0.2");
-            int code = conn.getResponseCode();
-            if (code == HttpURLConnection.HTTP_MOVED_TEMP
-                    || code == HttpURLConnection.HTTP_MOVED_PERM
-                    || code == HttpURLConnection.HTTP_SEE_OTHER
-                    || code == 307 || code == 308) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.isEmpty()) {
-                    throw new IllegalStateException("下载重定向缺少 Location");
-                }
-                cur = URI.create(cur).resolve(loc).toString();
-                continue;
-            }
-            if (code != HttpURLConnection.HTTP_OK) {
-                conn.disconnect();
-                throw new IllegalStateException("下载失败 HTTP " + code + "（请确认头显网络可访问 GitHub）");
-            }
-            return conn;
-        }
-        throw new IllegalStateException("下载重定向次数过多");
-    }
-
     private static int extractCoreGms(File zipFile, File destRoot) throws Exception {
         int count = 0;
         byte[] buf = new byte[65536];
@@ -563,23 +536,6 @@ public class GmsController {
             }
         }
         return count;
-    }
-
-    private static String sha256File(File f) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        byte[] buf = new byte[65536];
-        try (InputStream in = new BufferedInputStream(new FileInputStream(f), 65536)) {
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                md.update(buf, 0, n);
-            }
-        }
-        byte[] digest = md.digest();
-        StringBuilder hex = new StringBuilder(digest.length * 2);
-        for (byte b : digest) {
-            hex.append(String.format(Locale.US, "%02x", b & 0xff));
-        }
-        return hex.toString();
     }
 
     private static void writeText(File f, String text) throws Exception {

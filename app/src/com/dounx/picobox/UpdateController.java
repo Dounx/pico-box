@@ -24,7 +24,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
@@ -520,7 +519,7 @@ public final class UpdateController {
         if (dest.isFile() && !release.sha256.isEmpty()
                 && (release.apkSize <= 0 || dest.length() == release.apkSize)) {
             try {
-                if (release.sha256.equalsIgnoreCase(sha256File(dest))) {
+                if (release.sha256.equalsIgnoreCase(IoUtils.sha256File(dest))) {
                     PackageInfo cachedPkg = ctx.getPackageManager()
                             .getPackageArchiveInfo(dest.getAbsolutePath(), 0);
                     if (cachedPkg != null && ctx.getPackageName().equals(cachedPkg.packageName)) {
@@ -538,7 +537,7 @@ public final class UpdateController {
             part.delete();
         }
 
-        HttpURLConnection conn = openWithRedirects(release.apkUrl, false, 20_000, 60_000);
+        HttpURLConnection conn = IoUtils.openHttpsWithRedirects(release.apkUrl, false, 20_000, 60_000);
         int code = conn.getResponseCode();
         if (code != HttpURLConnection.HTTP_OK) {
             conn.disconnect();
@@ -587,7 +586,7 @@ public final class UpdateController {
             throw new IOException("安装包大小不完整（已下载 " + downloaded + " / 预期 " + release.apkSize + " B）");
         }
 
-        String actualSha = hex(sha.digest());
+        String actualSha = IoUtils.hex(sha.digest());
         if (!release.sha256.isEmpty() && !release.sha256.equalsIgnoreCase(actualSha)) {
             part.delete();
             throw new IOException("安装包 SHA-256 校验失败，已中止安装");
@@ -771,7 +770,7 @@ public final class UpdateController {
     }
 
     private static HttpResult fetchText(String urlStr, boolean githubApi) throws Exception {
-        HttpURLConnection conn = openWithRedirects(urlStr, githubApi, 15_000, 20_000);
+        HttpURLConnection conn = IoUtils.openHttpsWithRedirects(urlStr, githubApi, 15_000, 20_000);
         try {
             int code = conn.getResponseCode();
             InputStream stream = (code >= 200 && code < 400)
@@ -794,49 +793,6 @@ public final class UpdateController {
         } finally {
             conn.disconnect();
         }
-    }
-
-    private static HttpURLConnection openWithRedirects(String urlStr, boolean githubApi,
-                                                       int connectTimeoutMs, int readTimeoutMs) throws Exception {
-        String cur = urlStr;
-        for (int hops = 0; hops < 8; hops++) {
-            URI uri = URI.create(cur);
-            if (!"https".equalsIgnoreCase(uri.getScheme())) {
-                throw new IOException("仅允许 HTTPS 更新连接：" + cur);
-            }
-            HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setUseCaches(false);
-            conn.setConnectTimeout(connectTimeoutMs);
-            conn.setReadTimeout(readTimeoutMs);
-            conn.setRequestProperty("User-Agent", "PicoBox/" + BuildInfo.VERSION_NAME);
-            conn.setRequestProperty("Cache-Control", "no-cache");
-            if (githubApi) {
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
-            }
-            int code;
-            try {
-                code = conn.getResponseCode();
-            } catch (IOException e) {
-                conn.disconnect();
-                throw new IOException("无法连接 GitHub，请检查头显网络连接（" + e.getMessage() + "）", e);
-            }
-            if (code == HttpURLConnection.HTTP_MOVED_TEMP
-                    || code == HttpURLConnection.HTTP_MOVED_PERM
-                    || code == HttpURLConnection.HTTP_SEE_OTHER
-                    || code == 307 || code == 308) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.isEmpty()) {
-                    throw new IOException("重定向缺少 Location 头");
-                }
-                cur = uri.resolve(loc).toString();
-                continue;
-            }
-            return conn;
-        }
-        throw new IOException("网络重定向次数过多");
     }
 
     public static String formatBytes(long bytes) {
@@ -862,25 +818,5 @@ public final class UpdateController {
             return iso.substring(0, t) + " " + iso.substring(t + 1, t + 6) + " UTC";
         }
         return iso;
-    }
-
-    private static String sha256File(File f) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        byte[] buf = new byte[65536];
-        try (InputStream in = new BufferedInputStream(new FileInputStream(f), 65536)) {
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                md.update(buf, 0, n);
-            }
-        }
-        return hex(md.digest());
-    }
-
-    private static String hex(byte[] b) {
-        StringBuilder sb = new StringBuilder(b.length * 2);
-        for (byte x : b) {
-            sb.append(String.format(Locale.US, "%02x", x & 0xff));
-        }
-        return sb.toString();
     }
 }

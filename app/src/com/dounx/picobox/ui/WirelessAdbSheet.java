@@ -377,6 +377,9 @@ public final class WirelessAdbSheet {
                 if (connectPort <= 0) {
                     mainHandler.post(() -> {
                         running.set(false);
+                        if (!modal.isShowing()) {
+                            return;
+                        }
                         pairingMode = false;
                         statusMessage = "配对成功！请填入无线调试主页面上的端口后点击启动";
                         statusIsError = false;
@@ -390,6 +393,9 @@ public final class WirelessAdbSheet {
                 final String msg = e.getMessage() != null ? e.getMessage() : e.toString();
                 mainHandler.post(() -> {
                     running.set(false);
+                    if (!modal.isShowing()) {
+                        return;
+                    }
                     setBusyUi(false, null);
                     setStatus(msg, true);
                 });
@@ -421,6 +427,9 @@ public final class WirelessAdbSheet {
                 AdbKeyPair.setPairedFlag(ctx, false);
                 mainHandler.post(() -> {
                     running.set(false);
+                    if (!modal.isShowing()) {
+                        return;
+                    }
                     pairingMode = true;
                     statusMessage = "尚未配对或配对已失效，请输入 6 位配对码重新配对";
                     statusIsError = true;
@@ -430,6 +439,9 @@ public final class WirelessAdbSheet {
                 final String msg = e.getMessage() != null ? e.getMessage() : e.toString();
                 mainHandler.post(() -> {
                     running.set(false);
+                    if (!modal.isShowing()) {
+                        return;
+                    }
                     setBusyUi(false, null);
                     setStatus(msg, true);
                 });
@@ -468,7 +480,7 @@ public final class WirelessAdbSheet {
                     callbacks.onToast("Shizuku 已启动");
                 }
                 dismiss();
-            } else {
+            } else if (modal.isShowing()) {
                 setBusyUi(false, null);
                 setStatus("已发送启动命令，若服务仍未就绪请重试一次", true);
             }
@@ -521,7 +533,11 @@ public final class WirelessAdbSheet {
     }
 
     private void postStatus(String msg, boolean isError) {
-        mainHandler.post(() -> setStatus(msg, isError));
+        mainHandler.post(() -> {
+            if (modal.isShowing()) {
+                setStatus(msg, isError);
+            }
+        });
     }
 
     private void setStatus(String msg, boolean isError) {
