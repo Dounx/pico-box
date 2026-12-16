@@ -31,6 +31,8 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -97,6 +99,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private TextView toastPill;
     private Runnable hideToastTask;
     private UpdateController.CheckResult lastUpdateCheck;
+    private OnBackInvokedCallback backInvokedCallback;
+    private boolean backCallbackRegistered = false;
 
     // Home tab views
     private LinearLayout homeLayout;
@@ -159,6 +163,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         profileOk = !profileRelease.isEmpty() && profileRelease.equals(kernelRelease);
 
         buildUi();
+        initBackNavigation();
 
         shizuku = new ShizukuShell(this);
         shizuku.addListener(this);
@@ -216,27 +221,91 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         updateResponsiveHomeLayout();
     }
 
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
+    private void initBackNavigation() {
+        backInvokedCallback = () -> {
+            if (!handleInAppBack()) {
+                unregisterBackCallback();
+                finish();
+            }
+        };
+        if (rootOverlayHost != null) {
+            rootOverlayHost.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+                @Override
+                public void onChildViewAdded(View parent, View child) {
+                    syncBackCallback();
+                }
+
+                @Override
+                public void onChildViewRemoved(View parent, View child) {
+                    syncBackCallback();
+                }
+            });
+        }
+        syncBackCallback();
+    }
+
+    private boolean hasInAppBackTarget() {
+        return (updateSheet != null && updateSheet.isShowing())
+                || (wirelessAdbSheet != null && wirelessAdbSheet.isShowing())
+                || (onboardingSheet != null && onboardingSheet.isShowing())
+                || (sheet != null && sheet.isShowing())
+                || (navBar != null && navBar.getSelectedIndex() != TAB_HOME);
+    }
+
+    private void syncBackCallback() {
+        if (backInvokedCallback == null) {
+            return;
+        }
+        boolean shouldIntercept = hasInAppBackTarget();
+        if (shouldIntercept && !backCallbackRegistered) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
+            backCallbackRegistered = true;
+        } else if (!shouldIntercept && backCallbackRegistered) {
+            unregisterBackCallback();
+        }
+    }
+
+    private void unregisterBackCallback() {
+        if (backCallbackRegistered && backInvokedCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback);
+            backCallbackRegistered = false;
+        }
+    }
+
+    private boolean handleInAppBack() {
         if (updateSheet != null && updateSheet.isShowing()) {
             updateSheet.dismiss();
-            return;
+            syncBackCallback();
+            return true;
         }
         if (wirelessAdbSheet != null && wirelessAdbSheet.isShowing()) {
             wirelessAdbSheet.dismiss();
-            return;
+            syncBackCallback();
+            return true;
         }
         if (onboardingSheet != null && onboardingSheet.isShowing()) {
             onboardingSheet.dismiss(false);
-            return;
+            syncBackCallback();
+            return true;
         }
         if (sheet != null && sheet.isShowing()) {
             sheet.dismiss();
-            return;
+            syncBackCallback();
+            return true;
         }
         if (navBar != null && navBar.getSelectedIndex() != TAB_HOME) {
             navBar.selectTab(TAB_HOME, true);
+            syncBackCallback();
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (handleInAppBack()) {
             return;
         }
         super.onBackPressed();
@@ -244,6 +313,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     @Override
     protected void onDestroy() {
+        unregisterBackCallback();
         ui.removeCallbacksAndMessages(null);
         if (updateSheet != null) {
             updateSheet.destroy();
@@ -1043,6 +1113,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 tabPanes[i].setVisibility(View.GONE);
             }
         }
+        syncBackCallback();
     }
 
     // --------------------------------------------------------- state rendering
