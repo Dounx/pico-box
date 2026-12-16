@@ -468,12 +468,11 @@ public class GmsController {
     private static void downloadFile(String urlStr, File dest, Progress progress) throws Exception {
         File part = new File(dest.getParentFile(), dest.getName() + ".part");
         HttpURLConnection conn = IoUtils.openHttpsWithRedirects(urlStr, false, 30_000, 60_000);
-        if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
-            int code = conn.getResponseCode();
-            conn.disconnect();
-            throw new IllegalStateException("下载失败 HTTP " + code + "（请确认头显网络可访问 GitHub）");
-        }
         try {
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IllegalStateException("下载失败 HTTP " + code + "（请确认头显网络可访问 GitHub）");
+            }
             long total = conn.getContentLengthLong();
             long downloaded = 0;
             long lastReport = 0;

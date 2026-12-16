@@ -190,7 +190,7 @@ public final class CeramicDialView extends View {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility != VISIBLE) {
             stopTicker();
-        } else if (needsContinuousTicker()) {
+        } else {
             ensureTicker();
         }
     }
@@ -201,7 +201,7 @@ public final class CeramicDialView extends View {
         windowVisible = (visibility == VISIBLE);
         if (!windowVisible) {
             stopTicker();
-        } else if (needsContinuousTicker()) {
+        } else {
             ensureTicker();
         }
     }

@@ -163,6 +163,7 @@ public final class UpdateSheet {
     public void destroy() {
         cancelDownload.set(true);
         InstallResultReceiver.removeListener(installListener);
+        mainHandler.removeCallbacksAndMessages(null);
         dismiss();
         worker.shutdownNow();
     }

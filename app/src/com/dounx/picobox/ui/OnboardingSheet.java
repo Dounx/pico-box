@@ -130,6 +130,8 @@ public final class OnboardingSheet {
     private final Callbacks callbacks;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private final ArgbEvaluator colorEval = new ArgbEvaluator();
+    private final ValueAnimator[] segmentAnims = new ValueAnimator[TOTAL_STEPS];
     private View[] progressSegments;
     private GradientDrawable[] segmentDrawables;
     private int[] segmentColors;
@@ -169,6 +171,7 @@ public final class OnboardingSheet {
 
     public void show() {
         handler.removeCallbacks(pollTask);
+        cancelSegmentAnims();
 
         state = callbacks != null ? callbacks.queryLiveState() : emptyState();
         currentStep = state.firstIncompleteStep();
@@ -306,12 +309,33 @@ public final class OnboardingSheet {
 
     public void dismiss(boolean completed) {
         handler.removeCallbacks(pollTask);
+        cancelSegmentAnims();
         if (!modal.isShowing()) {
             return;
         }
         modal.dismiss();
         if (callbacks != null) {
             callbacks.onDismissed(completed);
+        }
+    }
+
+    public void destroy() {
+        handler.removeCallbacksAndMessages(null);
+        cancelSegmentAnims();
+        if (modal.isShowing()) {
+            modal.dismiss();
+        }
+    }
+
+    private void cancelSegmentAnims() {
+        for (int i = 0; i < segmentAnims.length; i++) {
+            if (segmentAnims[i] != null) {
+                segmentAnims[i].cancel();
+                segmentAnims[i] = null;
+            }
+            if (progressSegments != null && progressSegments[i] != null) {
+                progressSegments[i].animate().cancel();
+            }
         }
     }
 
@@ -337,7 +361,6 @@ public final class OnboardingSheet {
     }
 
     private void renderProgressBars(boolean animate) {
-        ArgbEvaluator eval = animate ? new ArgbEvaluator() : null;
         for (int i = 0; i < TOTAL_STEPS; i++) {
             boolean done = state.stepDone(i);
             boolean active = (i == currentStep);
@@ -346,6 +369,11 @@ public final class OnboardingSheet {
             final float targetScaleY = active ? 1.35f : 1.0f;
             final View seg = progressSegments[i];
             final GradientDrawable drawable = segmentDrawables[i];
+
+            if (segmentAnims[i] != null) {
+                segmentAnims[i].cancel();
+                segmentAnims[i] = null;
+            }
 
             if (animate) {
                 seg.animate().cancel();
@@ -361,13 +389,15 @@ public final class OnboardingSheet {
                     ca.setDuration(220L);
                     ca.setInterpolator(SpatialTouch.EASE_OUT_EXPO);
                     ca.addUpdateListener(a -> {
-                        int c = (Integer) eval.evaluate((float) a.getAnimatedValue(), startColor, targetColor);
+                        int c = (Integer) colorEval.evaluate((float) a.getAnimatedValue(), startColor, targetColor);
                         segmentColors[idx] = c;
                         drawable.setColor(c);
                     });
+                    segmentAnims[i] = ca;
                     ca.start();
                 }
             } else {
+                seg.animate().cancel();
                 seg.setScaleY(targetScaleY);
                 segmentColors[i] = targetColor;
                 drawable.setColor(targetColor);

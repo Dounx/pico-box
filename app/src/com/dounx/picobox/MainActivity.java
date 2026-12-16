@@ -285,8 +285,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         if (wirelessAdbSheet != null) {
             wirelessAdbSheet.destroy();
         }
-        if (onboardingSheet != null && onboardingSheet.isShowing()) {
-            onboardingSheet.dismiss(false);
+        if (onboardingSheet != null) {
+            onboardingSheet.destroy();
         }
         if (shizuku != null) {
             shizuku.removeListener(this);

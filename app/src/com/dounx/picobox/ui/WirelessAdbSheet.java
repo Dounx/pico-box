@@ -150,6 +150,7 @@ public final class WirelessAdbSheet {
     }
 
     public void destroy() {
+        mainHandler.removeCallbacksAndMessages(null);
         dismiss();
         worker.shutdownNow();
     }
