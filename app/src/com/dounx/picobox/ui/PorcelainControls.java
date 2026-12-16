@@ -5,9 +5,11 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -124,5 +126,26 @@ public final class PorcelainControls {
         tv.setClickable(true);
         SpatialTouch.bind(tv);
         return tv;
+    }
+
+    /**
+     * Applies a Warm Porcelain rounded background to an EditText and highlights
+     * its stroke in celadon-jade while focused so VR keyboard focus is obvious.
+     */
+    public static void bindInputFocusBorder(EditText et, int fillColor, int idleStrokeColor, float radiusDp) {
+        Context ctx = et.getContext();
+        int idleWidth = Math.max(1, PorcelainTheme.dp(ctx, 1f));
+        int focusWidth = Math.max(2, PorcelainTheme.dp(ctx, 2f));
+        int focusStroke = PorcelainTheme.withAlpha(PorcelainTheme.JADE, 0.72f);
+
+        GradientDrawable bg = PorcelainTheme.roundedRect(ctx, fillColor, idleStrokeColor, radiusDp);
+        et.setBackground(bg);
+        et.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) {
+                bg.setStroke(focusWidth, focusStroke);
+            } else {
+                bg.setStroke(idleWidth, idleStrokeColor);
+            }
+        });
     }
 }

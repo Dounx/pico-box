@@ -3,7 +3,6 @@ package com.dounx.picobox.ui;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -13,6 +12,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -20,6 +20,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.dounx.picobox.adb.AdbKeyPair;
@@ -120,13 +121,22 @@ public final class WirelessAdbSheet {
         card.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        ScrollView bodyScroll = new ScrollView(ctx);
+        bodyScroll.setVerticalScrollBarEnabled(false);
+        bodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        bodyScroll.setDefaultFocusHighlightEnabled(false);
+        bodyScroll.setClipToPadding(false);
+
         bodyHost = new LinearLayout(ctx);
         bodyHost.setOrientation(LinearLayout.VERTICAL);
         SpatialTouch.disableClipping(bodyHost);
+        bodyScroll.addView(bodyHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         blp.topMargin = dp(10);
-        card.addView(bodyHost, blp);
+        card.addView(bodyScroll, blp);
 
         renderBody();
         modal.present(card, Gravity.CENTER, 280, 372, 0.85f, () -> false, null);
@@ -216,7 +226,7 @@ public final class WirelessAdbSheet {
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(pairingMode ? "无线配对并启动" : "无线启动 Shizuku");
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
-        tvTitle.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        tvTitle.setTypeface(PorcelainTheme.SANS_BOLD);
         tvTitle.setTextColor(PorcelainTheme.INK_PRIMARY);
         bodyHost.addView(tvTitle);
 
@@ -246,13 +256,19 @@ public final class WirelessAdbSheet {
             inputRow.setOrientation(LinearLayout.HORIZONTAL);
             inputRow.setGravity(Gravity.CENTER_VERTICAL);
 
-            codeInput = makeNumericInput("6 位配对码", 6);
+            codeInput = makeNumericInput("6 位配对码", 6, EditorInfo.IME_ACTION_GO, () -> {
+                if (pairPortInput != null && pairPortInput.getText().toString().trim().isEmpty()) {
+                    pairPortInput.requestFocus();
+                } else {
+                    startPairAndLaunch();
+                }
+            });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     0, dp(48), 1.3f);
             clp.rightMargin = dp(10);
             inputRow.addView(codeInput, clp);
 
-            pairPortInput = makeNumericInput("配对端口", 5);
+            pairPortInput = makeNumericInput("配对端口", 5, EditorInfo.IME_ACTION_GO, this::startPairAndLaunch);
             if (discoveredPairingPort > 0) {
                 pairPortInput.setText(String.valueOf(discoveredPairingPort));
             }
@@ -269,7 +285,7 @@ public final class WirelessAdbSheet {
             bodyHost.addView(inputRow, rlp);
         } else {
             // Quick-start mode: auto-discovered connect port (editable fallback if mDNS is silent)
-            connectPortInput = makeNumericInput("无线调试端口（自动检测）", 5);
+            connectPortInput = makeNumericInput("无线调试端口（自动检测）", 5, EditorInfo.IME_ACTION_GO, this::startDirectLaunch);
             if (discoveredConnectPort > 0) {
                 connectPortInput.setText(String.valueOf(discoveredConnectPort));
             }
@@ -595,21 +611,32 @@ public final class WirelessAdbSheet {
         }
     }
 
-    private EditText makeNumericInput(String hint, int maxLen) {
+    private EditText makeNumericInput(String hint, int maxLen, int imeAction, Runnable onSubmit) {
         EditText et = new EditText(ctx);
         et.setHint(hint);
         et.setHintTextColor(PorcelainTheme.INK_FAINT);
         et.setTextColor(PorcelainTheme.INK_PRIMARY);
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        et.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        et.setTypeface(PorcelainTheme.MONO_BOLD);
         et.setGravity(Gravity.CENTER);
         et.setSingleLine(true);
         et.setInputType(InputType.TYPE_CLASS_NUMBER);
-        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        et.setImeOptions(imeAction);
         et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLen)});
-        et.setBackground(PorcelainTheme.roundedRect(
-                ctx, PorcelainTheme.SURFACE_WELL, PorcelainTheme.BORDER_MEDIUM, 14f));
+        PorcelainControls.bindInputFocusBorder(et, PorcelainTheme.SURFACE_WELL, PorcelainTheme.BORDER_MEDIUM, 14f);
         et.setPadding(dp(12), dp(8), dp(12), dp(8));
+        et.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == imeAction
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                if (onSubmit != null) {
+                    onSubmit.run();
+                }
+                return true;
+            }
+            return false;
+        });
         return et;
     }
 

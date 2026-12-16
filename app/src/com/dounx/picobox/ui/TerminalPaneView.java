@@ -142,8 +142,8 @@ public final class TerminalPaneView extends LinearLayout {
         commandInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         commandInput.setSingleLine(true);
         commandInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        commandInput.setBackground(PorcelainTheme.pill(
-                context, PorcelainTheme.SURFACE_WHITE, PorcelainTheme.BORDER_SUBTLE));
+        PorcelainControls.bindInputFocusBorder(
+                commandInput, PorcelainTheme.SURFACE_WHITE, PorcelainTheme.BORDER_SUBTLE, 999f);
         commandInput.setPadding(dp(16), dp(10), dp(16), dp(10));
         commandInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND
