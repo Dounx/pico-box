@@ -40,7 +40,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.dounx.picobox.ui.CeramicDialView;
-import com.dounx.picobox.ui.ModeSwitchView;
 import com.dounx.picobox.ui.OnboardingSheet;
 import com.dounx.picobox.ui.PorcelainNavBar;
 import com.dounx.picobox.ui.PorcelainSheet;
@@ -107,7 +106,6 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private LinearLayout homeLayout;
     private LinearLayout homeMetaCol;
     private CeramicDialView dialView;
-    private ModeSwitchView modeSwitch;
     private SetupChecklistView setupChecklist;
     private LinearLayout activeActionsRow;
     private TextView openMgrBtn;
@@ -373,9 +371,6 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     break;
                 case "root":
                     ksuMode = false;
-                    if (modeSwitch != null) {
-                        modeSwitch.setKsuSelected(false, false);
-                    }
                     oneTapRoot();
                     break;
                 case "stop":
@@ -383,9 +378,6 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     break;
                 case "ksu":
                     ksuMode = true;
-                    if (modeSwitch != null) {
-                        modeSwitch.setKsuSelected(true, false);
-                    }
                     loadKernelSu();
                     break;
                 case "installksu":
@@ -724,11 +716,6 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = dp(20);
         homeLayout.addView(homeMetaCol, metaLp);
-
-        // Mode switch hidden by default (KernelSU is the primary one-tap flow)
-        modeSwitch = new ModeSwitchView(this);
-        modeSwitch.setVisibility(View.GONE);
-        homeMetaCol.addView(modeSwitch, new LinearLayout.LayoutParams(dp(218), dp(40)));
 
         // Live 3-step Shizuku preparation checklist — visible only in OFFLINE state
         setupChecklist = new SetupChecklistView(this, new SetupChecklistView.Callbacks() {
@@ -1158,7 +1145,6 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             termBadge.setTextColor(PorcelainTheme.INK_MUTED);
         }
 
-        modeSwitch.setVisibility(View.GONE);
         setupChecklist.setVisibility(View.GONE);
         activeActionsRow.setVisibility(View.GONE);
         openMgrBtn.setVisibility(View.GONE);

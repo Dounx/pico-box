@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 package com.dounx.picobox.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.pm.PackageInstaller;
 import android.graphics.Canvas;
@@ -13,6 +14,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -59,11 +61,11 @@ public final class UpdateSheet {
     private final AtomicBoolean cancelDownload = new AtomicBoolean(false);
 
     private TextView currentVersionView;
-    private TextView stableTab;
-    private TextView latestTab;
+    private PorcelainSegmentSwitch channelSwitch;
     private TextView channelHintView;
     private TextView autoCheckPill;
 
+    private LinearLayout statusCard;
     private TextView statusTitleView;
     private TextView statusMetaView;
     private ScrollView notesScroll;
@@ -227,19 +229,12 @@ public final class UpdateSheet {
         clLp.bottomMargin = dp(6);
         body.addView(chLabel, clLp);
 
-        // 2-segment porcelain channel switch: Stable vs Latest
-        LinearLayout channelBar = new LinearLayout(ctx);
-        channelBar.setOrientation(LinearLayout.HORIZONTAL);
-        channelBar.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.SURFACE_WELL, 0));
-        int wellPad = dp(4);
-        channelBar.setPadding(wellPad, wellPad, wellPad, wellPad);
-
-        stableTab = makeSegmentTab("稳定版", () -> onSelectChannel(UpdateController.CHANNEL_STABLE));
-        latestTab = makeSegmentTab("最新版", () -> onSelectChannel(UpdateController.CHANNEL_LATEST));
-        channelBar.addView(stableTab, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        channelBar.addView(latestTab, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        body.addView(channelBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 2-segment sliding porcelain channel switch: Stable vs Latest
+        channelSwitch = new PorcelainSegmentSwitch(ctx, "稳定版", "最新版");
+        channelSwitch.setOnSegmentSelectedListener(index -> onSelectChannel(
+                index == 0 ? UpdateController.CHANNEL_STABLE : UpdateController.CHANNEL_LATEST));
+        body.addView(channelSwitch, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
 
         channelHintView = new TextView(ctx);
         channelHintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
@@ -286,7 +281,7 @@ public final class UpdateSheet {
         body.addView(autoRow, autoLp);
 
         // Release / Status card
-        LinearLayout statusCard = new LinearLayout(ctx);
+        statusCard = new LinearLayout(ctx);
         statusCard.setOrientation(LinearLayout.VERTICAL);
         statusCard.setPadding(dp(16), dp(14), dp(16), dp(14));
         statusCard.setBackground(PorcelainTheme.roundedRect(
@@ -430,17 +425,6 @@ public final class UpdateSheet {
                 this::dismiss);
     }
 
-    private TextView makeSegmentTab(String text, Runnable onClick) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f);
-        tv.setGravity(Gravity.CENTER);
-        tv.setClickable(true);
-        SpatialTouch.bind(tv, 1.02f, 0.96f);
-        tv.setOnClickListener(v -> onClick.run());
-        return tv;
-    }
-
     private TextView makePillButton(String text, int bg, int fg) {
         return PorcelainControls.makePillButton(ctx, text, bg, fg, 46, 96, 20, 11, 13.2f);
     }
@@ -450,6 +434,7 @@ public final class UpdateSheet {
     private void onSelectChannel(String channel) {
         if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) {
             callbacks.onToast("正在更新中，请稍候切换通道");
+            renderChannelUi(true);
             return;
         }
         if (channel.equals(selectedChannel)) {
@@ -458,35 +443,24 @@ public final class UpdateSheet {
         selectedChannel = channel;
         UpdateController.setSelectedChannel(ctx, channel);
         callbacks.onCheckCompleted(null);
-        renderChannelUi();
+        renderChannelUi(true);
         checkNow();
     }
 
     private void renderChannelUi() {
-        if (stableTab == null || latestTab == null) {
+        renderChannelUi(false);
+    }
+
+    private void renderChannelUi(boolean animate) {
+        if (channelSwitch == null) {
             return;
         }
         boolean isStable = UpdateController.CHANNEL_STABLE.equals(selectedChannel);
-        styleSegmentTab(stableTab, isStable);
-        styleSegmentTab(latestTab, !isStable);
+        channelSwitch.setSelectedIndex(isStable ? 0 : 1, animate);
         if (channelHintView != null) {
             channelHintView.setText(isStable
                     ? "仅推送正式发版标签（v*），经过完整验证，适合日常使用。"
                     : "跟随 main 分支每次 CI 构建滚动更新，第一时间体验新功能。");
-        }
-    }
-
-    private void styleSegmentTab(TextView tv, boolean selected) {
-        if (selected) {
-            tv.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.SURFACE_WHITE, 0));
-            tv.setTextColor(PorcelainTheme.INK_PRIMARY);
-            tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-            tv.setElevation(dpF(2));
-        } else {
-            tv.setBackground(null);
-            tv.setTextColor(PorcelainTheme.INK_SECONDARY);
-            tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
-            tv.setElevation(0f);
         }
     }
 
@@ -520,6 +494,9 @@ public final class UpdateSheet {
                 statusTitleView.setTextColor(PorcelainTheme.INK_PRIMARY);
                 statusMetaView.setText("正在连接 GitHub Releases 获取清单");
                 statusMetaView.setVisibility(View.VISIBLE);
+                progressWrap.setVisibility(View.VISIBLE);
+                progressTrack.setIndeterminate(true);
+                progressTextView.setVisibility(View.GONE);
                 secondaryBtn.setText("检查中…");
                 SpatialTouch.setEnabled(secondaryBtn, false);
                 secondaryBtn.setAlpha(0.55f);
@@ -527,12 +504,14 @@ public final class UpdateSheet {
                 break;
 
             case READY:
+                progressTrack.setIndeterminate(false);
                 renderReadyState();
                 break;
 
             case DOWNLOADING:
                 renderReleaseHeader(currentResult);
                 progressWrap.setVisibility(View.VISIBLE);
+                progressTextView.setVisibility(View.VISIBLE);
                 secondaryBtn.setText("取消下载");
                 SpatialTouch.setEnabled(secondaryBtn, true);
                 secondaryBtn.setAlpha(1f);
@@ -542,7 +521,8 @@ public final class UpdateSheet {
             case INSTALLING:
                 renderReleaseHeader(currentResult);
                 progressWrap.setVisibility(View.VISIBLE);
-                progressTrack.setProgress(1f);
+                progressTrack.setIndeterminate(true);
+                progressTextView.setVisibility(View.VISIBLE);
                 secondaryBtn.setText("安装中…");
                 SpatialTouch.setEnabled(secondaryBtn, false);
                 secondaryBtn.setAlpha(0.55f);
@@ -550,6 +530,7 @@ public final class UpdateSheet {
                 break;
 
             case ERROR:
+                progressTrack.setIndeterminate(false);
                 if (currentResult != null && currentResult.release != null) {
                     renderReleaseHeader(currentResult);
                 } else {
@@ -698,6 +679,9 @@ public final class UpdateSheet {
                     phase = Phase.READY;
                     callbacks.onCheckCompleted(res);
                     renderState();
+                    if (statusCard != null) {
+                        SpatialTouch.revealPane(statusCard);
+                    }
                 });
             } catch (Throwable t) {
                 String msg = t.getMessage() != null ? t.getMessage() : t.toString();
@@ -740,6 +724,7 @@ public final class UpdateSheet {
                         }
                         if (total > 0) {
                             float ratio = Math.min(1f, (float) done / (float) total);
+                            progressTrack.setIndeterminate(false);
                             progressTrack.setProgress(ratio);
                             int pct = Math.round(ratio * 100f);
                             progressTextView.setText(String.format(Locale.US,
@@ -748,6 +733,7 @@ public final class UpdateSheet {
                                     UpdateController.formatBytes(done),
                                     UpdateController.formatBytes(total)));
                         } else {
+                            progressTrack.setIndeterminate(true);
                             progressTextView.setText("正在下载 " + UpdateController.formatBytes(done) + "…");
                         }
                     });
@@ -823,12 +809,16 @@ public final class UpdateSheet {
         return PorcelainTheme.dpF(ctx, v);
     }
 
-    /** Warm Porcelain horizontal rounded progress track. */
+    /** Warm Porcelain horizontal rounded progress track with smooth interpolation & indeterminate sweep. */
     private static final class ProgressTrackView extends View {
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private float progress = 0f;
+        private boolean indeterminate = false;
+        private float sweepPhase = 0f;
+        private ValueAnimator progressAnim;
+        private ValueAnimator sweepAnim;
 
         ProgressTrackView(Context ctx) {
             super(ctx);
@@ -836,19 +826,115 @@ public final class UpdateSheet {
             fillPaint.setColor(PorcelainTheme.JADE);
         }
 
-        void setProgress(float p) {
-            progress = Math.max(0f, Math.min(1f, p));
+        void setIndeterminate(boolean enabled) {
+            if (this.indeterminate == enabled) {
+                return;
+            }
+            this.indeterminate = enabled;
+            if (enabled) {
+                if (progressAnim != null) {
+                    progressAnim.cancel();
+                    progressAnim = null;
+                }
+                startSweepIfVisible();
+            } else {
+                stopSweep();
+            }
             invalidate();
+        }
+
+        void setProgress(float p) {
+            float target = Math.max(0f, Math.min(1f, p));
+            if (progressAnim != null) {
+                progressAnim.cancel();
+                progressAnim = null;
+            }
+            if (Math.abs(target - progress) < 0.005f || target == 0f) {
+                progress = target;
+                invalidate();
+                return;
+            }
+            progressAnim = ValueAnimator.ofFloat(progress, target);
+            progressAnim.setDuration(140L);
+            progressAnim.setInterpolator(SpatialTouch.EASE_OUT_EXPO);
+            progressAnim.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            progressAnim.start();
+        }
+
+        private void startSweepIfVisible() {
+            if (!indeterminate || !isAttachedToWindow() || getVisibility() != VISIBLE) {
+                return;
+            }
+            if (sweepAnim != null && sweepAnim.isRunning()) {
+                return;
+            }
+            sweepAnim = ValueAnimator.ofFloat(0f, 1f);
+            sweepAnim.setDuration(1150L);
+            sweepAnim.setRepeatCount(ValueAnimator.INFINITE);
+            sweepAnim.setInterpolator(new LinearInterpolator());
+            sweepAnim.addUpdateListener(a -> {
+                sweepPhase = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            sweepAnim.start();
+        }
+
+        private void stopSweep() {
+            if (sweepAnim != null) {
+                sweepAnim.cancel();
+                sweepAnim = null;
+            }
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            startSweepIfVisible();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stopSweep();
+            if (progressAnim != null) {
+                progressAnim.cancel();
+                progressAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility == VISIBLE) {
+                startSweepIfVisible();
+            } else {
+                stopSweep();
+            }
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
+            if (w <= 0f || h <= 0f) {
+                return;
+            }
             float r = h * 0.5f;
             rect.set(0, 0, w, h);
             canvas.drawRoundRect(rect, r, r, trackPaint);
-            if (progress > 0f) {
+            if (indeterminate) {
+                float segW = Math.max(h * 2f, w * 0.34f);
+                float left = -segW + sweepPhase * (w + segW);
+                float clampedLeft = Math.max(0f, left);
+                float clampedRight = Math.min(w, left + segW);
+                if (clampedRight > clampedLeft) {
+                    rect.set(clampedLeft, 0, clampedRight, h);
+                    canvas.drawRoundRect(rect, r, r, fillPaint);
+                }
+            } else if (progress > 0f) {
                 float fw = Math.max(h, w * progress);
                 rect.set(0, 0, fw, h);
                 canvas.drawRoundRect(rect, r, r, fillPaint);
