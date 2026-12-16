@@ -96,6 +96,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private TextView updateBadgePill;
     private PorcelainNavBar navBar;
     private View[] tabPanes = new View[3];
+    private int currentTabIndex = TAB_HOME;
     private TextView toastPill;
     private Runnable hideToastTask;
     private UpdateController.CheckResult lastUpdateCheck;
@@ -1106,13 +1107,25 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     }
 
     private void onSwitchTab(int index) {
+        if (index < 0 || index >= tabPanes.length) {
+            return;
+        }
+        int prev = currentTabIndex;
+        currentTabIndex = index;
+        if (prev == index) {
+            syncBackCallback();
+            return;
+        }
+        int direction = index > prev ? 1 : -1;
         for (int i = 0; i < tabPanes.length; i++) {
-            if (i == index) {
-                SpatialTouch.revealPane(tabPanes[i]);
-            } else {
+            if (i != prev && i != index) {
+                tabPanes[i].animate().cancel();
                 tabPanes[i].setVisibility(View.GONE);
+                tabPanes[i].setTranslationX(0f);
+                tabPanes[i].setAlpha(1f);
             }
         }
+        SpatialTouch.switchPane(tabPanes[prev], tabPanes[index], direction);
         syncBackCallback();
     }
 

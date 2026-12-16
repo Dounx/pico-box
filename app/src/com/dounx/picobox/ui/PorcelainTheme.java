@@ -3,6 +3,7 @@ package com.dounx.picobox.ui;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 
@@ -11,6 +12,12 @@ import android.util.TypedValue;
  * Designed for glare-free visual comfort in PICO OS 6 dark spatial rooms.
  */
 public final class PorcelainTheme {
+
+    // ---- Cached Typefaces ----
+    public static final Typeface SANS_REGULAR = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
+    public static final Typeface SANS_BOLD = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
+    public static final Typeface MONO_REGULAR = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL);
+    public static final Typeface MONO_BOLD = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
 
     // ---- Surface Palette ----
     public static final int BG_TOP = 0xFFF5F3EE;

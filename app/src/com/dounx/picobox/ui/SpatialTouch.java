@@ -145,17 +145,62 @@ public final class SpatialTouch {
         return d;
     }
 
-    /** Crisp vertical-lift reveal when switching tab panes. */
+    /** Crisp vertical-lift reveal when switching tab panes or sheet steps. */
     public static void revealPane(View pane) {
         float shift = PorcelainTheme.dpF(pane.getContext(), 7f);
         pane.animate().cancel();
         pane.setAlpha(0f);
+        pane.setTranslationX(0f);
         pane.setTranslationY(shift);
         pane.setVisibility(View.VISIBLE);
         pane.animate()
                 .alpha(1f)
                 .translationY(0f)
                 .setDuration(220)
+                .setInterpolator(EASE_OUT_EXPO)
+                .start();
+    }
+
+    /**
+     * Directional cross-slide transition between peer tab panes.
+     *
+     * @param outgoing  previously active pane (may be null)
+     * @param incoming  newly selected pane
+     * @param direction +1 when moving toward a higher-index tab, -1 toward a lower-index tab
+     */
+    public static void switchPane(View outgoing, View incoming, int direction) {
+        if (incoming == null || outgoing == incoming) {
+            return;
+        }
+        float slideIn = PorcelainTheme.dpF(incoming.getContext(), 12f) * (direction == 0 ? 1 : direction);
+        float slideOut = PorcelainTheme.dpF(incoming.getContext(), 6f) * (direction == 0 ? 1 : direction);
+
+        if (outgoing != null && outgoing.getVisibility() == View.VISIBLE) {
+            outgoing.animate().cancel();
+            outgoing.animate()
+                    .alpha(0f)
+                    .translationX(-slideOut)
+                    .setDuration(120)
+                    .setInterpolator(EASE_OUT_EXPO)
+                    .withEndAction(() -> {
+                        if (outgoing.getAlpha() <= 0.01f) {
+                            outgoing.setVisibility(View.GONE);
+                            outgoing.setTranslationX(0f);
+                            outgoing.setAlpha(1f);
+                        }
+                    })
+                    .start();
+        }
+
+        incoming.animate().cancel();
+        incoming.setAlpha(0f);
+        incoming.setTranslationX(slideIn);
+        incoming.setTranslationY(0f);
+        incoming.setVisibility(View.VISIBLE);
+        incoming.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(230)
                 .setInterpolator(EASE_OUT_EXPO)
                 .start();
     }
