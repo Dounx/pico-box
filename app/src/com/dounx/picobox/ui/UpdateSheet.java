@@ -7,7 +7,6 @@ import android.content.pm.PackageInstaller;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -185,14 +184,14 @@ public final class UpdateSheet {
         TextView title = new TextView(ctx);
         title.setText("应用更新");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        title.setTypeface(PorcelainTheme.SANS_BOLD);
         title.setTextColor(PorcelainTheme.INK_PRIMARY);
         titleCol.addView(title);
 
         currentVersionView = new TextView(ctx);
         currentVersionView.setText("当前：" + UpdateController.currentVersionDisplay(ctx));
         currentVersionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        currentVersionView.setTypeface(Typeface.MONOSPACE);
+        currentVersionView.setTypeface(PorcelainTheme.MONO_REGULAR);
         currentVersionView.setTextColor(PorcelainTheme.INK_MUTED);
         LinearLayout.LayoutParams cvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -221,7 +220,7 @@ public final class UpdateSheet {
         TextView chLabel = new TextView(ctx);
         chLabel.setText("更新通道");
         chLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        chLabel.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        chLabel.setTypeface(PorcelainTheme.SANS_BOLD);
         chLabel.setTextColor(PorcelainTheme.INK_SECONDARY);
         LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -271,7 +270,7 @@ public final class UpdateSheet {
 
         autoCheckPill = new TextView(ctx);
         autoCheckPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        autoCheckPill.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        autoCheckPill.setTypeface(PorcelainTheme.SANS_BOLD);
         autoCheckPill.setPadding(dp(12), dp(5), dp(12), dp(5));
         autoRow.addView(autoCheckPill);
 
@@ -289,13 +288,13 @@ public final class UpdateSheet {
 
         statusTitleView = new TextView(ctx);
         statusTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f);
-        statusTitleView.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        statusTitleView.setTypeface(PorcelainTheme.SANS_BOLD);
         statusTitleView.setTextColor(PorcelainTheme.INK_PRIMARY);
         statusCard.addView(statusTitleView);
 
         statusMetaView = new TextView(ctx);
         statusMetaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        statusMetaView.setTypeface(Typeface.MONOSPACE);
+        statusMetaView.setTypeface(PorcelainTheme.MONO_REGULAR);
         statusMetaView.setTextColor(PorcelainTheme.INK_MUTED);
         statusMetaView.setLineSpacing(dpF(2.5f), 1f);
         LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
@@ -332,7 +331,7 @@ public final class UpdateSheet {
 
         progressTextView = new TextView(ctx);
         progressTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
-        progressTextView.setTypeface(Typeface.MONOSPACE);
+        progressTextView.setTypeface(PorcelainTheme.MONO_REGULAR);
         progressTextView.setTextColor(PorcelainTheme.JADE_DARK);
         LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -349,7 +348,7 @@ public final class UpdateSheet {
         feedbackBox.setOrientation(LinearLayout.VERTICAL);
         feedbackBox.setPadding(dp(12), dp(10), dp(12), dp(10));
         feedbackBox.setBackground(PorcelainTheme.roundedRect(
-                ctx, PorcelainTheme.AMBER_TINT_BOT, 0x33D97706, 12f));
+                ctx, PorcelainTheme.AMBER_TINT_BOT, PorcelainTheme.AMBER_BORDER, 12f));
         feedbackBox.setVisibility(View.GONE);
 
         feedbackTextView = new TextView(ctx);
@@ -358,18 +357,10 @@ public final class UpdateSheet {
         feedbackTextView.setLineSpacing(dpF(3f), 1f);
         feedbackBox.addView(feedbackTextView);
 
-        permissionBtn = new TextView(ctx);
-        permissionBtn.setText("前往开启「安装未知应用」权限");
-        permissionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
-        permissionBtn.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        permissionBtn.setTextColor(PorcelainTheme.INK_ON_DARK);
-        permissionBtn.setGravity(Gravity.CENTER);
-        permissionBtn.setMinHeight(dp(42));
-        permissionBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        permissionBtn.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.AMBER_DARK, 0));
-        permissionBtn.setClickable(true);
+        permissionBtn = PorcelainControls.makePillButton(
+                ctx, "前往开启「安装未知应用」权限", PorcelainTheme.AMBER_DARK, PorcelainTheme.INK_ON_DARK,
+                42, 0, 14, 8, 12.2f);
         permissionBtn.setVisibility(View.GONE);
-        SpatialTouch.bind(permissionBtn);
         permissionBtn.setOnClickListener(v -> {
             try {
                 ctx.startActivity(UpdateController.unknownSourceSettingsIntent(ctx));
@@ -474,7 +465,7 @@ public final class UpdateSheet {
         autoCheckPill.setBackground(PorcelainTheme.pill(
                 ctx,
                 enabled ? PorcelainTheme.JADE_TINT_BOT : PorcelainTheme.SURFACE_STONE,
-                enabled ? 0x33158F65 : 0));
+                enabled ? PorcelainTheme.JADE_BORDER : 0));
     }
 
     private void renderState() {

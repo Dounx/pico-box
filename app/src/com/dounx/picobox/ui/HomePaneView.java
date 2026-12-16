@@ -131,7 +131,7 @@ public final class HomePaneView extends ScrollView {
                 context, "安装 Google 框架", PorcelainTheme.JADE_TINT_BOT, PorcelainTheme.JADE_DARK,
                 48, 0, 20, 12, 13.5f);
         gmsPrimaryBtn.setBackground(PorcelainTheme.pill(
-                context, PorcelainTheme.JADE_TINT_BOT, 0x33158F65));
+                context, PorcelainTheme.JADE_TINT_BOT, PorcelainTheme.JADE_BORDER));
         gmsPrimaryBtn.setOnClickListener(v -> {
             if (callbacks != null) {
                 callbacks.onGmsPrimaryClicked();

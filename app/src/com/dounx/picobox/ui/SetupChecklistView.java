@@ -2,7 +2,6 @@
 package com.dounx.picobox.ui;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -147,7 +146,7 @@ public final class SetupChecklistView extends LinearLayout {
         TextView badge = new TextView(getContext());
         badge.setGravity(Gravity.CENTER);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        badge.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        badge.setTypeface(PorcelainTheme.SANS_BOLD);
         if (state == STEP_DONE) {
             badge.setText("✓");
             badge.setTextColor(PorcelainTheme.SURFACE_WHITE);
@@ -173,7 +172,7 @@ public final class SetupChecklistView extends LinearLayout {
         tvTitle.setText(title);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         if (state == STEP_ACTIVE) {
-            tvTitle.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            tvTitle.setTypeface(PorcelainTheme.SANS_BOLD);
             tvTitle.setTextColor(PorcelainTheme.INK_PRIMARY);
         } else if (state == STEP_DONE) {
             tvTitle.setTextColor(PorcelainTheme.INK_SECONDARY);

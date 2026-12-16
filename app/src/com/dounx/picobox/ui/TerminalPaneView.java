@@ -72,7 +72,7 @@ public final class TerminalPaneView extends LinearLayout {
         // Warm charcoal-espresso framed console
         termScroll = new ScrollView(context);
         termScroll.setBackground(PorcelainTheme.roundedRect(
-                context, PorcelainTheme.SURFACE_CONSOLE, 0x16FFFFFF, 18f));
+                context, PorcelainTheme.SURFACE_CONSOLE, PorcelainTheme.BORDER_CONSOLE, 18f));
         termScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
         termScroll.setClipToPadding(false);
 

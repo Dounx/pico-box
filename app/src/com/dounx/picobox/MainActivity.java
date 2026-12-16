@@ -681,7 +681,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         updateBadgePill.setGravity(Gravity.CENTER);
         updateBadgePill.setMinHeight(dp(44));
         updateBadgePill.setBackground(PorcelainTheme.pill(
-                this, PorcelainTheme.JADE_TINT_BOT, 0x33158F65));
+                this, PorcelainTheme.JADE_TINT_BOT, PorcelainTheme.JADE_BORDER));
         updateBadgePill.setPadding(dp(14), dp(8), dp(14), dp(8));
         updateBadgePill.setClickable(true);
         updateBadgePill.setVisibility(View.GONE);

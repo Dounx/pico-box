@@ -34,6 +34,9 @@ public final class PorcelainTheme {
     public static final int BORDER_SUBTLE = 0x1218181A;
     public static final int BORDER_MEDIUM = 0x1F18181A;
     public static final int BORDER_LIGHT = 0xEBFFFFFF;
+    public static final int BORDER_CONSOLE = 0x16FFFFFF;
+    public static final int JADE_BORDER = 0x33158F65;
+    public static final int AMBER_BORDER = 0x33D97706;
 
     // ---- Typography ----
     public static final int INK_PRIMARY = 0xFF18181A;
