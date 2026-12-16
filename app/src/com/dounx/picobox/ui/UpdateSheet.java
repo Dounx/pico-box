@@ -612,7 +612,7 @@ public final class UpdateSheet {
                 statusMetaView.setText("正在连接 GitHub Releases 获取清单");
                 statusMetaView.setVisibility(View.VISIBLE);
                 secondaryBtn.setText("检查中…");
-                secondaryBtn.setEnabled(false);
+                SpatialTouch.setEnabled(secondaryBtn, false);
                 secondaryBtn.setAlpha(0.55f);
                 primaryBtn.setVisibility(View.GONE);
                 break;
@@ -625,7 +625,7 @@ public final class UpdateSheet {
                 renderReleaseHeader(currentResult);
                 progressWrap.setVisibility(View.VISIBLE);
                 secondaryBtn.setText("取消下载");
-                secondaryBtn.setEnabled(true);
+                SpatialTouch.setEnabled(secondaryBtn, true);
                 secondaryBtn.setAlpha(1f);
                 primaryBtn.setVisibility(View.GONE);
                 break;
@@ -635,7 +635,7 @@ public final class UpdateSheet {
                 progressWrap.setVisibility(View.VISIBLE);
                 progressTrack.setProgress(1f);
                 secondaryBtn.setText("安装中…");
-                secondaryBtn.setEnabled(false);
+                SpatialTouch.setEnabled(secondaryBtn, false);
                 secondaryBtn.setAlpha(0.55f);
                 primaryBtn.setVisibility(View.GONE);
                 break;
@@ -652,12 +652,12 @@ public final class UpdateSheet {
                 feedbackTextView.setText(errorMessage);
                 permissionBtn.setVisibility(needsUnknownSourcePerm ? View.VISIBLE : View.GONE);
                 secondaryBtn.setText("重新检查");
-                secondaryBtn.setEnabled(true);
+                SpatialTouch.setEnabled(secondaryBtn, true);
                 secondaryBtn.setAlpha(1f);
                 if (currentResult != null && currentResult.hasInstallableRelease()) {
                     primaryBtn.setVisibility(View.VISIBLE);
                     primaryBtn.setText(currentResult.isDowngrade() ? "重试切换安装" : "重试更新");
-                    primaryBtn.setEnabled(true);
+                    SpatialTouch.setEnabled(primaryBtn, true);
                     primaryBtn.setAlpha(1f);
                 } else {
                     primaryBtn.setVisibility(View.GONE);
@@ -669,7 +669,7 @@ public final class UpdateSheet {
     private void renderReadyState() {
         UpdateController.CheckResult r = currentResult;
         secondaryBtn.setText("重新检查");
-        secondaryBtn.setEnabled(true);
+        SpatialTouch.setEnabled(secondaryBtn, true);
         secondaryBtn.setAlpha(1f);
 
         if (r == null) {
@@ -689,14 +689,14 @@ public final class UpdateSheet {
             primaryBtn.setText(silent ? "静默更新并重启" : "立即下载更新");
             primaryBtn.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.JADE, 0));
             primaryBtn.setVisibility(View.VISIBLE);
-            primaryBtn.setEnabled(true);
+            SpatialTouch.setEnabled(primaryBtn, true);
             primaryBtn.setAlpha(1f);
         } else if (r.status == UpdateController.CheckStatus.DOWNGRADE_AVAILABLE) {
             statusTitleView.setTextColor(PorcelainTheme.AMBER_DARK);
             primaryBtn.setText("切换并降级安装");
             primaryBtn.setBackground(PorcelainTheme.pill(ctx, PorcelainTheme.INK_PRIMARY, 0));
             primaryBtn.setVisibility(View.VISIBLE);
-            primaryBtn.setEnabled(true);
+            SpatialTouch.setEnabled(primaryBtn, true);
             primaryBtn.setAlpha(1f);
         } else if (r.status == UpdateController.CheckStatus.UP_TO_DATE) {
             statusTitleView.setTextColor(PorcelainTheme.JADE);

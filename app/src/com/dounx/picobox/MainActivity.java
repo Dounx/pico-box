@@ -612,6 +612,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(24), dp(20), dp(22), dp(8));
+        SpatialTouch.disableClipping(bar);
 
         // Left: Status dot + PicoBox brand (tap to open full telemetry sheet)
         LinearLayout brandBtn = new LinearLayout(this);
@@ -765,6 +766,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         activeActionsRow.setOrientation(LinearLayout.HORIZONTAL);
         activeActionsRow.setGravity(Gravity.CENTER);
         activeActionsRow.setVisibility(View.GONE);
+        SpatialTouch.disableClipping(activeActionsRow);
 
         TextView openTermBtn = new TextView(this);
         openTermBtn.setText("打开 Root 终端 →");
@@ -807,6 +809,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         gmsActionsRow.setOrientation(LinearLayout.HORIZONTAL);
         gmsActionsRow.setGravity(Gravity.CENTER);
         gmsActionsRow.setVisibility(View.GONE);
+        SpatialTouch.disableClipping(gmsActionsRow);
 
         gmsPrimaryBtn = new TextView(this);
         gmsPrimaryBtn.setText("安装 Google 框架");
@@ -946,12 +949,14 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         LinearLayout presetGrid = new LinearLayout(this);
         presetGrid.setOrientation(LinearLayout.VERTICAL);
         presetGrid.setPadding(0, dp(10), 0, dp(10));
+        SpatialTouch.disableClipping(presetGrid);
 
         String[] cmds = {"id", "getenforce", "ls -l /dev/uhid", "cat /proc/cmdline", "free -m", "dmesg | tail -20"};
         String[] labels = {"id", "getenforce", "/dev/uhid", "cmdline", "free -m", "dmesg"};
         for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
+            SpatialTouch.disableClipping(row);
             for (int col = 0; col < 3; col++) {
                 int i = rowIdx * 3 + col;
                 final String fullCmd = cmds[i];
@@ -991,6 +996,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        SpatialTouch.disableClipping(inputRow);
 
         commandInput = new EditText(this);
         commandInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);

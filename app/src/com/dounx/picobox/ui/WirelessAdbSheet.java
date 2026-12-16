@@ -598,7 +598,7 @@ public final class WirelessAdbSheet {
             setStatus(msg, false);
         }
         if (primaryBtn != null) {
-            primaryBtn.setEnabled(!isBusy);
+            SpatialTouch.setEnabled(primaryBtn, !isBusy);
             primaryBtn.setAlpha(isBusy ? 0.55f : 1f);
             primaryBtn.setText(isBusy
                     ? "处理中…"

@@ -2,6 +2,7 @@
 package com.dounx.picobox.ui;
 
 import android.animation.TimeInterpolator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -11,12 +12,15 @@ import android.view.ViewGroup;
 import android.view.animation.OvershootInterpolator;
 import android.view.animation.PathInterpolator;
 
+import java.util.WeakHashMap;
+
 /**
  * Spatial VR eye-tracking gaze hover and hand-pinch micro-interactions.
  *
- * <p>Provides an unmistakable celadon-jade focus ring, elevation lift, and
+ * <p>Provides a softly fading celadon-jade focus ring, elevation lift, and
  * tactile scale feedback so users at 1.75m can confirm gaze lock before
- * pinching, while suppressing Android's default gray focus rectangle.</p>
+ * pinching, while suppressing Android's default gray focus rectangle and
+ * preventing stuck hover/press states when views are disabled or detached.</p>
  */
 public final class SpatialTouch {
 
@@ -24,6 +28,8 @@ public final class SpatialTouch {
             new PathInterpolator(0.22f, 1f, 0.36f, 1f);
     public static final TimeInterpolator SPRING_REBOUND =
             new OvershootInterpolator(1.35f);
+
+    private static final WeakHashMap<View, Binding> BINDINGS = new WeakHashMap<>();
 
     private SpatialTouch() {
     }
@@ -42,46 +48,96 @@ public final class SpatialTouch {
         }
     }
 
+    /** Allow hover scale lift and elevation shadows to breathe outside container bounds. */
+    public static void disableClipping(ViewGroup group) {
+        if (group == null) {
+            return;
+        }
+        group.setClipChildren(false);
+        group.setClipToPadding(false);
+    }
+
+    /**
+     * Toggle enabled state cleanly on a spatially bound view, clearing any
+     * active gaze halo or lift scale when disabling so disabled controls never
+     * remain stuck in a hovered/pressed appearance.
+     */
+    public static void setEnabled(View view, boolean enabled) {
+        if (view == null) {
+            return;
+        }
+        view.setEnabled(enabled);
+        if (!enabled) {
+            reset(view);
+        }
+    }
+
+    /** Immediately clear hover/press visual state on a bound view. */
+    public static void reset(View view) {
+        if (view == null) {
+            return;
+        }
+        Binding b = BINDINGS.get(view);
+        if (b != null) {
+            b.resetImmediate(view);
+        } else {
+            view.animate().cancel();
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setTranslationZ(0f);
+        }
+    }
+
     /** Attach PICO eye-gaze hover halo + lift + damped pinch press to any clickable View. */
     public static void bind(View view) {
         bind(view, 1.042f, 0.955f);
     }
 
     public static void bind(View view, float hoverScale, float pressScale) {
+        bind(view, hoverScale, pressScale, -1f);
+    }
+
+    /**
+     * Attach spatial hover/press feedback with an explicit halo corner radius
+     * in dp (pass {@code < 0} to infer from the view's GradientDrawable background).
+     */
+    public static void bind(View view, float hoverScale, float pressScale, float haloRadiusDp) {
         view.setDefaultFocusHighlightEnabled(false);
         view.setStateListAnimator(null);
 
-        final boolean[] hovering = {false};
-        final boolean[] pressing = {false};
-        final Drawable[] hoverHalo = {null};
-        final float liftZ = PorcelainTheme.dpF(view.getContext(), 5f);
-        final float pressZ = PorcelainTheme.dpF(view.getContext(), 1f);
+        Binding prev = BINDINGS.remove(view);
+        if (prev != null) {
+            prev.detach(view);
+        }
+
+        final Binding b = new Binding(view, hoverScale, pressScale, haloRadiusDp);
+        BINDINGS.put(view, b);
+
+        view.addOnAttachStateChangeListener(b.attachListener);
 
         view.setOnHoverListener((v, event) -> {
             if (!v.isEnabled()) {
+                b.resetImmediate(v);
                 return false;
             }
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_HOVER_ENTER) {
-                hovering[0] = true;
-                if (hoverHalo[0] == null) {
-                    hoverHalo[0] = createGazeHalo(v);
-                }
-                v.setForeground(hoverHalo[0]);
-                if (!pressing[0]) {
+                b.hovering = true;
+                b.animateHalo(v, true);
+                if (!b.pressing) {
                     v.animate().cancel();
                     v.animate()
-                            .scaleX(hoverScale)
-                            .scaleY(hoverScale)
-                            .translationZ(liftZ)
+                            .scaleX(b.hoverScale)
+                            .scaleY(b.hoverScale)
+                            .translationZ(b.liftZ)
                             .setDuration(140)
                             .setInterpolator(EASE_OUT_EXPO)
                             .start();
                 }
             } else if (action == MotionEvent.ACTION_HOVER_EXIT) {
-                hovering[0] = false;
-                v.setForeground(null);
-                if (!pressing[0]) {
+                b.hovering = false;
+                b.animateHalo(v, false);
+                if (!b.pressing) {
                     v.animate().cancel();
                     v.animate()
                             .scaleX(1f)
@@ -97,44 +153,140 @@ public final class SpatialTouch {
 
         view.setOnTouchListener((v, event) -> {
             if (!v.isEnabled()) {
+                b.resetImmediate(v);
                 return false;
             }
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
-                pressing[0] = true;
+                b.pressing = true;
                 v.animate().cancel();
                 v.animate()
-                        .scaleX(pressScale)
-                        .scaleY(pressScale)
-                        .translationZ(pressZ)
+                        .scaleX(b.pressScale)
+                        .scaleY(b.pressScale)
+                        .translationZ(b.pressZ)
                         .setDuration(80)
                         .setInterpolator(EASE_OUT_EXPO)
                         .start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                pressing[0] = false;
-                float target = hovering[0] ? hoverScale : 1f;
-                float targetZ = hovering[0] ? liftZ : 0f;
+                b.pressing = false;
+                boolean cancelled = (action == MotionEvent.ACTION_CANCEL);
+                float target = b.hovering ? b.hoverScale : 1f;
+                float targetZ = b.hovering ? b.liftZ : 0f;
                 v.animate().cancel();
                 v.animate()
                         .scaleX(target)
                         .scaleY(target)
                         .translationZ(targetZ)
-                        .setDuration(220)
-                        .setInterpolator(SPRING_REBOUND)
+                        .setDuration(cancelled ? 160 : 220)
+                        .setInterpolator(cancelled ? EASE_OUT_EXPO : SPRING_REBOUND)
                         .start();
             }
             return false;
         });
     }
 
-    private static Drawable createGazeHalo(View view) {
+    private static final class Binding {
+        final float hoverScale;
+        final float pressScale;
+        final float haloRadiusDp;
+        final float liftZ;
+        final float pressZ;
+        boolean hovering = false;
+        boolean pressing = false;
+        GradientDrawable hoverHalo;
+        ValueAnimator haloAnim;
+        int haloAlpha = 0;
+
+        final View.OnAttachStateChangeListener attachListener = new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                resetImmediate(v);
+            }
+        };
+
+        Binding(View view, float hoverScale, float pressScale, float haloRadiusDp) {
+            this.hoverScale = hoverScale;
+            this.pressScale = pressScale;
+            this.haloRadiusDp = haloRadiusDp;
+            Context ctx = view.getContext();
+            this.liftZ = PorcelainTheme.dpF(ctx, 5f);
+            this.pressZ = PorcelainTheme.dpF(ctx, 1f);
+        }
+
+        void detach(View view) {
+            view.removeOnAttachStateChangeListener(attachListener);
+            resetImmediate(view);
+        }
+
+        void resetImmediate(View v) {
+            hovering = false;
+            pressing = false;
+            if (haloAnim != null) {
+                haloAnim.cancel();
+                haloAnim = null;
+            }
+            haloAlpha = 0;
+            if (hoverHalo != null && v.getForeground() == hoverHalo) {
+                v.setForeground(null);
+            }
+            v.animate().cancel();
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            v.setTranslationZ(0f);
+        }
+
+        void animateHalo(View v, boolean show) {
+            if (hoverHalo == null) {
+                hoverHalo = createGazeHalo(v, haloRadiusDp);
+                hoverHalo.setAlpha(0);
+            }
+            if (show && v.getForeground() != hoverHalo) {
+                v.setForeground(hoverHalo);
+            }
+            int target = show ? 255 : 0;
+            if (haloAlpha == target && haloAnim == null) {
+                if (!show && v.getForeground() == hoverHalo) {
+                    v.setForeground(null);
+                }
+                return;
+            }
+            if (haloAnim != null) {
+                haloAnim.cancel();
+            }
+            final int start = haloAlpha;
+            haloAnim = ValueAnimator.ofInt(start, target);
+            haloAnim.setDuration(show ? 120L : 160L);
+            haloAnim.setInterpolator(EASE_OUT_EXPO);
+            haloAnim.addUpdateListener(a -> {
+                haloAlpha = (Integer) a.getAnimatedValue();
+                if (hoverHalo != null) {
+                    hoverHalo.setAlpha(haloAlpha);
+                }
+                if (haloAlpha == 0 && !hovering && v.getForeground() == hoverHalo) {
+                    v.setForeground(null);
+                }
+            });
+            haloAnim.start();
+        }
+    }
+
+    private static GradientDrawable createGazeHalo(View view, float explicitRadiusDp) {
         Context ctx = view.getContext();
-        float radiusPx = PorcelainTheme.dpF(ctx, 14f);
-        Drawable bg = view.getBackground();
-        if (bg instanceof GradientDrawable) {
-            float r = ((GradientDrawable) bg).getCornerRadius();
-            if (r > 0f) {
-                radiusPx = r;
+        float radiusPx;
+        if (explicitRadiusDp >= 0f) {
+            radiusPx = PorcelainTheme.dpF(ctx, explicitRadiusDp);
+        } else {
+            radiusPx = PorcelainTheme.dpF(ctx, 14f);
+            Drawable bg = view.getBackground();
+            if (bg instanceof GradientDrawable) {
+                float r = ((GradientDrawable) bg).getCornerRadius();
+                if (r > 0f) {
+                    radiusPx = r;
+                }
             }
         }
         GradientDrawable d = new GradientDrawable();
