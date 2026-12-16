@@ -37,7 +37,19 @@ public final class HomePaneView extends ScrollView {
     private final TextView gmsManageBtn;
     private final TextView homeCaption;
 
+    private static final int MODE_NONE = -1;
+    private static final int MODE_RUNNING = 0;
+    private static final int MODE_MISMATCH = 1;
+    private static final int MODE_OFFLINE = 2;
+    private static final int MODE_KSU_ACTIVE = 3;
+    private static final int MODE_TEMP_ROOT = 4;
+    private static final int MODE_PARKED = 5;
+    private static final int MODE_READY = 6;
+
     private boolean isWideLayout = false;
+    private int lastChecklistW = -1;
+    private int lastDialSize = -1;
+    private int lastVisualMode = MODE_NONE;
 
     public HomePaneView(Context context, Callbacks callbacks) {
         super(context);
@@ -150,6 +162,7 @@ public final class HomePaneView extends ScrollView {
         homeCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
         homeCaption.setTextColor(PorcelainTheme.INK_MUTED);
         homeCaption.setGravity(Gravity.CENTER);
+        homeCaption.setMaxWidth(dp(320));
         homeCaption.setLineSpacing(dpF(3.5f), 1f);
         LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -178,6 +191,27 @@ public final class HomePaneView extends ScrollView {
             return;
         }
         boolean wide = (rootWidth >= dp(540) && rootWidth > rootHeight);
+
+        int targetDial = (rootHeight < dp(460) || rootWidth < dp(320)) ? dp(196) : dp(228);
+        if (targetDial != lastDialSize) {
+            lastDialSize = targetDial;
+            ViewGroup.LayoutParams dlp = dialView.getLayoutParams();
+            dlp.width = targetDial;
+            dlp.height = targetDial;
+            dialView.setLayoutParams(dlp);
+        }
+
+        int availChecklistW = wide
+                ? Math.max(dp(240), rootWidth - targetDial - dp(96))
+                : Math.max(dp(220), rootWidth - dp(48));
+        int targetChecklistW = Math.min(dp(316), availChecklistW);
+        if (targetChecklistW != lastChecklistW) {
+            lastChecklistW = targetChecklistW;
+            ViewGroup.LayoutParams clp = setupChecklist.getLayoutParams();
+            clp.width = targetChecklistW;
+            setupChecklist.setLayoutParams(clp);
+        }
+
         if (wide == isWideLayout) {
             return;
         }
@@ -203,19 +237,25 @@ public final class HomePaneView extends ScrollView {
     }
 
     public void renderRunning(String sub) {
-        resetActionRows(true);
+        boolean transitioned = transitionToMode(MODE_RUNNING, true);
         dialView.setDialState(CeramicDialView.DialState.RUNNING, "", sub);
         homeCaption.setText("请保持窗口开启，完成后自动就绪（约 10 秒～2 分钟）");
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
     public void renderMismatch() {
-        resetActionRows(true);
+        boolean transitioned = transitionToMode(MODE_MISMATCH, true);
         dialView.setDialState(CeramicDialView.DialState.MISMATCH, "已锁定", "内核不匹配");
         homeCaption.setText("为避免内核 panic，请用对应固件重建 payload");
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
     public void renderOffline(boolean installed, boolean alive, boolean granted) {
-        resetActionRows(false);
+        boolean transitioned = transitionToMode(MODE_OFFLINE, false);
         if (!installed) {
             dialView.setDialState(CeramicDialView.DialState.OFFLINE, "安装通道", "步骤 1/3 · 未安装");
         } else if (!alive) {
@@ -227,10 +267,13 @@ public final class HomePaneView extends ScrollView {
         }
         setupChecklist.updateState(installed, alive, granted, false);
         setupChecklist.setVisibility(View.VISIBLE);
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
     public void renderKsuActive(String ksuMgrVersion, boolean gmsMounted, boolean gmsStaged) {
-        resetActionRows(true);
+        boolean transitioned = transitionToMode(MODE_KSU_ACTIVE, true);
         dialView.setDialState(CeramicDialView.DialState.KSU_ACTIVE, "已激活",
                 gmsMounted ? "su · GMS 已就绪" : "su · u:r:ksu:s0");
         activeActionsRow.setVisibility(View.VISIBLE);
@@ -255,34 +298,49 @@ public final class HomePaneView extends ScrollView {
                     ? "KernelSU 与 Google 框架已就绪，重启后需重新启用"
                     : "KernelSU 已就绪，可一键安装或启用 Google 框架");
         }
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
     public void renderTempRootActive(String pbdInfo) {
-        resetActionRows(true);
+        boolean transitioned = transitionToMode(MODE_TEMP_ROOT, true);
         dialView.setDialState(CeramicDialView.DialState.TEMP_ROOT_ACTIVE, "已提权", "pbd · uid=0");
         activeActionsRow.setVisibility(View.VISIBLE);
         homeCaption.setText("Root 守护进程运行中 (" + (pbdInfo == null || pbdInfo.isEmpty() ? "pbd" : pbdInfo) + ")");
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
     public void renderParked() {
-        resetActionRows(true);
+        boolean transitioned = transitionToMode(MODE_PARKED, true);
         dialView.setDialState(CeramicDialView.DialState.PARKED, "重启设备", "PARKED · 需重启");
         homeCaption.setText("本 boot 机会已消耗，重启后可重新尝试");
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
     public void renderReady() {
-        resetActionRows(true);
+        boolean transitioned = transitionToMode(MODE_READY, true);
         dialView.setDialState(CeramicDialView.DialState.READY, "一键启用", "KernelSU · su");
         homeCaption.setText("自动部署并安装管理器 · 耗时约 10s–2m · 重启恢复");
+        if (transitioned) {
+            SpatialTouch.revealPane(homeMetaCol);
+        }
     }
 
-    private void resetActionRows(boolean showCaption) {
+    private boolean transitionToMode(int nextMode, boolean showCaption) {
+        boolean changed = (lastVisualMode != MODE_NONE && lastVisualMode != nextMode);
+        lastVisualMode = nextMode;
         setupChecklist.setVisibility(View.GONE);
         activeActionsRow.setVisibility(View.GONE);
         openMgrBtn.setVisibility(View.GONE);
         gmsActionsRow.setVisibility(View.GONE);
         gmsManageBtn.setVisibility(View.GONE);
         homeCaption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
+        return changed;
     }
 
     private int dp(float v) {
