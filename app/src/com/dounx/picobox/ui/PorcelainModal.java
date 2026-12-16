@@ -2,6 +2,7 @@
 package com.dounx.picobox.ui;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,10 +11,11 @@ import android.widget.FrameLayout;
 /**
  * Shared Warm Porcelain modal overlay host used by all sheet dialogs.
  *
- * <p>Guarantees consistent scrim animation, responsive width &amp; height
+ * <p>Guarantees consistent scrim animation, single-scrim depth choreography
+ * when modals stack (e.g. Onboarding &rarr; Wireless ADB), accessibility
+ * isolation so only the top modal is focusable, responsive width &amp; height
  * clamping on PICO spatial window resize, default focus highlight suppression,
- * and touch-event blocking during exit animations so double-pinches can never
- * fire actions twice.</p>
+ * and touch-event blocking during exit animations.</p>
  */
 public final class PorcelainModal {
 
@@ -62,8 +64,11 @@ public final class PorcelainModal {
         activeMarginDp = 16;
         activeCard = card;
 
+        OverlayContainer underlying = findTopActiveOverlay(host, null);
+        boolean stacked = (underlying != null);
+
         OverlayContainer overlay = new OverlayContainer(ctx);
-        overlay.setBackgroundColor(PorcelainTheme.OVERLAY_SCRIM);
+        overlay.setBackgroundColor(stacked ? Color.TRANSPARENT : PorcelainTheme.OVERLAY_SCRIM);
         overlay.setClickable(true);
         overlay.setDefaultFocusHighlightEnabled(false);
         overlay.setOnClickListener(v -> {
@@ -98,6 +103,11 @@ public final class PorcelainModal {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         host.addOnLayoutChangeListener(hostResizeListener);
 
+        if (underlying != null) {
+            setReceded(underlying, true);
+        }
+        syncHostAccessibility(host);
+
         overlay.animate().alpha(1f).setDuration(190L).start();
         card.animate()
                 .alpha(1f)
@@ -124,6 +134,12 @@ public final class PorcelainModal {
         overlay.setClickable(false);
         overlay.setOnClickListener(null);
 
+        OverlayContainer revealed = findTopActiveOverlay(host, overlay);
+        if (revealed != null) {
+            setReceded(revealed, false);
+        }
+        syncHostAccessibility(host);
+
         if (card != null) {
             card.animate().cancel();
             card.animate()
@@ -137,20 +153,92 @@ public final class PorcelainModal {
         overlay.animate()
                 .alpha(0f)
                 .setDuration(175L)
-                .withEndAction(() -> host.removeView(overlay))
+                .withEndAction(() -> {
+                    host.removeView(overlay);
+                    syncHostAccessibility(host);
+                })
                 .start();
     }
 
     private void removeActiveImmediately() {
         host.removeOnLayoutChangeListener(hostResizeListener);
         if (activeOverlay != null) {
-            activeOverlay.animate().cancel();
+            OverlayContainer prev = activeOverlay;
+            prev.dismissing = true;
+            prev.animate().cancel();
             if (activeCard != null) {
                 activeCard.animate().cancel();
             }
-            host.removeView(activeOverlay);
+            host.removeView(prev);
             activeOverlay = null;
             activeCard = null;
+            OverlayContainer revealed = findTopActiveOverlay(host, null);
+            if (revealed != null) {
+                setReceded(revealed, false);
+            }
+            syncHostAccessibility(host);
+        }
+    }
+
+    private static OverlayContainer findTopActiveOverlay(FrameLayout host, OverlayContainer exclude) {
+        for (int i = host.getChildCount() - 1; i >= 0; i--) {
+            View child = host.getChildAt(i);
+            if (child instanceof OverlayContainer && child != exclude) {
+                OverlayContainer oc = (OverlayContainer) child;
+                if (!oc.dismissing) {
+                    return oc;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void setReceded(OverlayContainer overlay, boolean receded) {
+        View card = overlay.getChildCount() > 0 ? overlay.getChildAt(0) : null;
+        if (card == null) {
+            return;
+        }
+        overlay.receded = receded;
+        card.animate().cancel();
+        if (receded) {
+            card.animate()
+                    .alpha(0f)
+                    .scaleX(0.95f)
+                    .scaleY(0.95f)
+                    .setDuration(170L)
+                    .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
+                    .withEndAction(() -> {
+                        if (overlay.receded) {
+                            card.setVisibility(View.INVISIBLE);
+                        }
+                    })
+                    .start();
+        } else {
+            card.setVisibility(View.VISIBLE);
+            card.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220L)
+                    .setInterpolator(SpatialTouch.EASE_OUT_EXPO)
+                    .start();
+        }
+    }
+
+    /** Ensure only the topmost active modal (or main shell if none) is accessible. */
+    private static void syncHostAccessibility(FrameLayout host) {
+        OverlayContainer top = findTopActiveOverlay(host, null);
+        for (int i = 0; i < host.getChildCount(); i++) {
+            View child = host.getChildAt(i);
+            if (top == null) {
+                if (!(child instanceof OverlayContainer)) {
+                    child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                }
+            } else if (child == top) {
+                child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            } else {
+                child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
         }
     }
 
@@ -192,6 +280,7 @@ public final class PorcelainModal {
 
     private static final class OverlayContainer extends FrameLayout {
         boolean dismissing = false;
+        boolean receded = false;
 
         OverlayContainer(Context context) {
             super(context);
