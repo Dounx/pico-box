@@ -40,15 +40,42 @@
             android:configChanges="orientation|screenSize|keyboardHidden|density|uiMode"
             android:exported="true"
             android:label="PicoBox"
-            android:resizeableActivity="true">
+            android:resizeableActivity="true"
+            android:screenOrientation="landscape">
+            <layout
+                android:defaultWidth="1080dp"
+                android:defaultHeight="720dp"
+                android:minWidth="400dp"
+                android:minHeight="480dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Show as a floating spatial panel on PICO OS -->
+            <!-- Show as a landscape tablet floating spatial panel on PICO OS 6 -->
             <meta-data
                 android:name="pico.vr.position"
                 android:value="system_floating" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.id"
+                android:value="PicoBoxHome" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.style"
+                android:value="1" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.defaultsize"
+                android:value="1080x720" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.defaultsize.unit"
+                android:value="dp" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.materialbackground"
+                android:value="0" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.resizetype"
+                android:value="0" />
+            <meta-data
+                android:name="pico.spatial.windowcontainer.resizerestriction"
+                android:value="0" />
         </activity>
 
         <!-- Shell-uid user service started by the Shizuku server -->
