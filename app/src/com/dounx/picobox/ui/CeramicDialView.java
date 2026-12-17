@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -15,6 +16,7 @@ import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.animation.LinearInterpolator;
 
 /**
@@ -48,6 +50,8 @@ public final class CeramicDialView extends View {
     private long runningStartMs = 0L;
     private boolean hovering = false;
     private boolean pressing = false;
+    private boolean interactive = true;
+    private OnClickListener pendingClickListener;
 
     // Smooth animation scalars
     private float discScale = 1f;
@@ -86,6 +90,20 @@ public final class CeramicDialView extends View {
         super(context);
         setDefaultFocusHighlightEnabled(false);
         setClickable(true);
+        setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                int size = Math.min(view.getWidth(), view.getHeight());
+                if (size <= 0) {
+                    return;
+                }
+                int cx = view.getWidth() / 2;
+                int cy = view.getHeight() / 2;
+                int r = Math.round(size * 0.410f);
+                outline.setOval(cx - r, cy - r, cx + r, cy + r);
+            }
+        });
+        setClipToOutline(false);
 
         tickPaint.setStyle(Paint.Style.STROKE);
         tickPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -106,6 +124,16 @@ public final class CeramicDialView extends View {
 
         subPaint.setTextAlign(Paint.Align.CENTER);
         subPaint.setTypeface(Typeface.MONOSPACE);
+    }
+
+    @Override
+    public void setOnClickListener(OnClickListener l) {
+        pendingClickListener = l;
+        super.setOnClickListener(interactive ? l : null);
+        if (!interactive) {
+            setClickable(false);
+            setFocusable(false);
+        }
     }
 
     public void setDialState(DialState newState, String title, String subtitle) {
@@ -143,10 +171,16 @@ public final class CeramicDialView extends View {
         dstG = Color.green(targetColor);
         dstB = Color.blue(targetColor);
 
-        boolean interactive = (newState != DialState.RUNNING && newState != DialState.MISMATCH);
-        setEnabled(interactive);
-        setClickable(interactive);
-        if (!interactive) {
+        boolean nextInteractive = (newState != DialState.RUNNING && newState != DialState.MISMATCH);
+        this.interactive = nextInteractive;
+        super.setOnClickListener(nextInteractive ? pendingClickListener : null);
+        setEnabled(nextInteractive);
+        setClickable(nextInteractive);
+        setFocusable(nextInteractive);
+        setImportantForAccessibility(nextInteractive
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (!nextInteractive) {
             hovering = false;
             pressing = false;
             targetScale = 1f;
