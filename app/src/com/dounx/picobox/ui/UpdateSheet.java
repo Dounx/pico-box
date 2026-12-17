@@ -283,8 +283,12 @@ public final class UpdateSheet {
         channelHintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         channelHintView.setTextColor(PorcelainTheme.INK_MUTED);
         channelHintView.setLineSpacing(dpF(2.5f), 1f);
+        channelHintView.setClickable(false);
+        channelHintView.setFocusable(false);
+        channelHintView.setDefaultFocusHighlightEnabled(false);
+        channelHintView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams chHintLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         chHintLp.topMargin = dp(6);
         body.addView(channelHintView, chHintLp);
 
