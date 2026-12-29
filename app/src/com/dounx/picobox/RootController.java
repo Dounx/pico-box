@@ -130,10 +130,27 @@ public class RootController {
         }
     }
 
+    /**
+     * KernelSU {@code su} probe.  Returns the working su path (with the id
+     * output proving the ksu domain) or "".
+     */
+    private static final String SU_PROBE =
+            "for s in /system/bin/su /data/adb/ksu/bin/su /system/xbin/su /su/bin/su; do "
+                    + "if [ -x \"$s\" ]; then o=$(\"$s\" -c id 2>/dev/null); "
+                    + "case \"$o\" in *u:r:ksu:s0*) echo \"$s $o\"; break;; esac; fi; done";
+
+    public static String ksuSuPath(ShizukuShell shell) throws Exception {
+        String out = shell.exec(SU_PROBE, 25).trim();
+        if (out.isEmpty() || !out.contains("u:r:ksu:s0")) {
+            return "";
+        }
+        int sp = out.indexOf(' ');
+        return sp > 0 ? out.substring(0, sp) : out;
+    }
+
     public static boolean isKsuActive(ShizukuShell shell) {
         try {
-            String out = shell.exec("/system/bin/su -c id 2>/dev/null", 20);
-            return out.contains("u:r:ksu:s0");
+            return !ksuSuPath(shell).isEmpty();
         } catch (Exception e) {
             return false;
         }
@@ -168,15 +185,16 @@ public class RootController {
                 + " && CVE99491_CMD=" + shellQuote(startCmd)
                 + " " + REMOTE_EXP + " --mode=real_cred --profile ./profile.json 2>&1";
         Log.i(TAG, "starting exploit: " + cmd);
-        String out = shell.exec(cmd, 300);
+        ShizukuShell.ExecResult res = shell.execStatus(cmd, 300);
         // Give the daemon a moment to bind its socket.
         for (int i = 0; i < 20; i++) {
             if (isDaemonAlive(shell)) {
-                return out + "\n[+] 临时 Root daemon 已就绪 (" + daemonStatus(shell) + ")";
+                return res.output + "\n[+] 临时 Root daemon 已就绪 (" + daemonStatus(shell) + ")";
             }
             Thread.sleep(500);
         }
-        return out + "\n[-] 未检测到临时 Root daemon";
+        throw new IllegalStateException("未检测到临时 Root daemon（exploit exit=" + res.exitCode
+                + "）\nexploit 输出:\n" + res.output);
     }
 
     public static String stopDaemon(ShizukuShell shell) throws Exception {
@@ -188,8 +206,9 @@ public class RootController {
      * otherwise the pbd daemon.
      */
     public static String execRoot(ShizukuShell shell, String command) throws Exception {
-        if (isKsuActive(shell)) {
-            return shell.exec("/system/bin/su -c " + shellQuote(command) + " 2>&1", 180);
+        String su = ksuSuPath(shell);
+        if (!su.isEmpty()) {
+            return shell.exec(shellQuote(su) + " -c " + shellQuote(command) + " 2>&1", 180);
         }
         if (isDaemonAlive(shell)) {
             return shell.exec(REMOTE_PBD + " exec " + REMOTE_SOCK + " " + shellQuote(command) + " 2>&1", 180);
@@ -198,8 +217,10 @@ public class RootController {
     }
 
     /**
-     * Run the exploit with {@code --ksu}: load the patched kernelsu.ko shipped
-     * inside the installed KernelSU manager APK.
+     * Load the patched kernelsu.ko shipped inside the installed KernelSU
+     * manager APK.  Success is ONLY reported when {@code su -c id} actually
+     * lands in the {@code u:r:ksu:s0} domain; otherwise an exception carrying
+     * the raw exploit output is thrown (never a false "success").
      */
     public static String loadKernelSU(Context context, ShizukuShell shell) throws Exception {
         String mismatch = profileMismatch(context, shell);
@@ -217,14 +238,12 @@ public class RootController {
                 + " && " + REMOTE_EXP + " --mode=real_cred --profile ./profile.json"
                 + " --ksu --syms ./ko-syms.txt 2>&1";
         Log.i(TAG, "loading KernelSU: " + cmd);
-        String out = shell.exec(cmd, 360);
+        ShizukuShell.ExecResult res = shell.execStatus(cmd, 360);
         if (isKsuActive(shell)) {
-            return out + "\n[+] KernelSU 已加载（su → u:r:ksu:s0）";
+            return res.output + "\n[+] KernelSU 已加载（su → u:r:ksu:s0）";
         }
-        if (out.contains("[+] ksu ready")) {
-            return out + "\n[?] 输出显示 ksu ready，但 su 检查未通过";
-        }
-        return out;
+        throw new IllegalStateException("KernelSU 未激活（su 检查未通过，exploit exit="
+                + res.exitCode + "）\nexploit 输出:\n" + res.output);
     }
 
     public static String kernelSuManagerVersion(ShizukuShell shell) {

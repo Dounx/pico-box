@@ -163,7 +163,7 @@ public class ShizukuShell {
                     new ComponentName(appContext.getPackageName(), PicoShellService.class.getName()))
                     .daemon(true)
                     .processNameSuffix("shell")
-                    .version(1)
+                    .version(2)
                     .debuggable(false);
         }
         return serviceArgs;
@@ -319,11 +319,34 @@ public class ShizukuShell {
 
     // ---- command execution ------------------------------------------------
 
+    /** Output + exit code of one shell command. */
+    public static final class ExecResult {
+        public final String output;
+        public final int exitCode;
+
+        public ExecResult(String output, int exitCode) {
+            this.output = output == null ? "" : output;
+            this.exitCode = exitCode;
+        }
+
+        public boolean ok() {
+            return exitCode == 0;
+        }
+    }
+
     /**
      * Run a command through the shell user service. Blocking; call from a
      * worker thread. Returns merged stdout+stderr.
      */
     public String exec(String cmd, int timeoutSec) throws Exception {
+        return execStatus(cmd, timeoutSec).output;
+    }
+
+    /**
+     * Like {@link #exec} but also carries the shell exit code back from the
+     * user service so callers never have to guess success from output text.
+     */
+    public ExecResult execStatus(String cmd, int timeoutSec) throws Exception {
         if (shell == null && !ensureBound(BIND_TIMEOUT_MS)) {
             throw new IllegalStateException(lastError.isEmpty() ? "shell 服务不可用" : lastError);
         }
@@ -337,7 +360,15 @@ public class ShizukuShell {
                 s = shell;
             }
             try {
-                return s.exec(cmd, timeoutSec);
+                String[] r = s.execResult(cmd, timeoutSec);
+                String out = (r != null && r.length > 0 && r[0] != null) ? r[0] : "";
+                int code;
+                try {
+                    code = (r != null && r.length > 1 && r[1] != null) ? Integer.parseInt(r[1].trim()) : 0;
+                } catch (NumberFormatException nfe) {
+                    code = 0;
+                }
+                return new ExecResult(out, code);
             } catch (RemoteException | RuntimeException e) {
                 last = e;
                 shell = null;

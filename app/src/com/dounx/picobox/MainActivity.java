@@ -1789,8 +1789,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 throw new IllegalStateException(r.error);
             }
             String out = RootController.startDaemon(this, shizuku);
-            if (!RootController.isDaemonAlive(shizuku)) {
-                throw new IllegalStateException("Root daemon 未启动。exploit 输出:\n" + out);
+            boolean rootOk = RootController.isDaemonAlive(shizuku) || RootController.isKsuActive(shizuku);
+            if (!rootOk) {
+                throw new IllegalStateException("Root daemon 未启动（pbd ping 无响应且 su 未激活）。exploit 输出:\n" + out);
             }
             return r.log + "\n" + out;
         }, () -> showToast("临时 Root 已启用"));
@@ -1880,6 +1881,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 throw new IllegalStateException("KernelSU 管理器未安装，无法提取 ksud/LKM。\n" + install);
             }
             String out = RootController.loadKernelSU(this, shizuku);
+            if (!RootController.isKsuActive(shizuku)) {
+                throw new IllegalStateException("KernelSU 加载后复检失败：su -c id 未进入 u:r:ksu:s0\n"
+                        + "输出:\n" + out);
+            }
             return dr.log + "\n" + install + "\n" + out;
         }, () -> showToast("KernelSU 已激活"));
     }
@@ -2091,7 +2096,9 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     "echo BOOTID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); " +
                     "echo PARKID=$(cat " + RootController.PARKED + " 2>/dev/null); " +
                     "echo PBD=$(" + RootController.REMOTE_PBD + " ping " + RootController.REMOTE_SOCK + " 2>&1 | head -1); " +
-                    "echo SU=$(/system/bin/su -c id 2>&1 | head -1); " +
+                    "echo SU=$(for s in /system/bin/su /data/adb/ksu/bin/su /system/xbin/su /su/bin/su; do " +
+                    "if [ -x \"$s\" ]; then o=$(\"$s\" -c id 2>/dev/null | head -1); " +
+                    "case \"$o\" in *u:r:ksu:s0*) echo \"$s $o\"; break;; esac; fi; done); " +
                     "echo MGR=$(dumpsys package " + KsuController.MANAGER_PACKAGE + " 2>/dev/null | grep -m1 versionName=); " +
                     "echo ENF=$(getenforce); " +
                     "if [ -e /product/priv-app/GmsCore/GmsCore.apk ]; then echo GMSMNT=1; else echo GMSMNT=0; fi; " +
