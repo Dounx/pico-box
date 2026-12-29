@@ -162,4 +162,5 @@ printf '\n'
 ok "Done."
 echo "  - 头显里打开 PicoBox，点「一键临时 Root」或「加载 KernelSU」。"
 echo "  - 每次重启后重跑一次本脚本（Shizuku 服务不会自启动）。"
-echo "  - 命令行方式: ./host/picobox.sh root|ksu|status|exec 'id'"
+echo "  - 命令行方式: ./host/picobox.sh root|ksu|status|mode|exec 'id'"
+echo "  - Root 方式: 自动(6.3.3→UAR / 6.4.0→exp) | uar | exp（应用内「工具 → Root 方式」或 ./host/picobox.sh mode）"
