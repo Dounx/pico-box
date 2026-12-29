@@ -71,7 +71,9 @@ fi
 for f in "$BT/aapt2" "$BT/aidl" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$AJ" "$CC"; do
     [ -e "$f" ] || { red "missing tool: $f"; exit 1; }
 done
-for f in payload/exp payload/profile.json payload/ko-syms.txt payload/kernelsu.apk payload/shizuku.apk \
+for f in payload/exp payload/uar payload/uar-profile.json payload/uar_after_root.sh \
+         payload/profile.json payload/ko-syms.txt payload/profile-6.4.0.json payload/ko-syms-6.4.0.txt \
+         payload/kernelsu-6.3.3.apk payload/kernelsu-6.4.0.apk payload/shizuku.apk \
          payload/shizuku/shizuku-provider.jar payload/shizuku/shizuku-aidl.jar \
          payload/shizuku/androidx-annotation.jar; do
     [ -e "$f" ] || { red "missing payload file: $f"; exit 1; }
@@ -87,9 +89,13 @@ step "Building pbd (aarch64 static)"
 ls -l "$OUT/assets/pbd"
 
 step "Staging payload assets"
-cp payload/exp payload/profile.json payload/ko-syms.txt \
-   payload/kernelsu.apk payload/shizuku.apk "$OUT/assets/"
-chmod 755 "$OUT/assets/exp" "$OUT/assets/pbd"
+cp payload/exp payload/uar payload/uar-profile.json payload/uar_after_root.sh \
+   payload/kernelsu-6.3.3.apk payload/kernelsu-6.4.0.apk payload/shizuku.apk "$OUT/assets/"
+cp payload/profile.json "$OUT/assets/profile-6.3.3.json"
+cp payload/ko-syms.txt "$OUT/assets/ko-syms-6.3.3.txt"
+cp payload/profile-6.4.0.json "$OUT/assets/profile-6.4.0.json"
+cp payload/ko-syms-6.4.0.txt "$OUT/assets/ko-syms-6.4.0.txt"
+chmod 755 "$OUT/assets/exp" "$OUT/assets/pbd" "$OUT/assets/uar" "$OUT/assets/uar_after_root.sh"
 ls -l "$OUT/assets/"
 
 # ------------------------------------------------------------------ aidl --

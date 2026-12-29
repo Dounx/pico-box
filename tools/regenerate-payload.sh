@@ -12,6 +12,14 @@
 #       --ota /Users/you/Downloads/6.4.0-...-user-swan-....zip \
 #       --release 6.12.58-android16-6-maybe-dirty-4k
 #
+# By default the KernelSU LKM is downloaded from the official GitHub release
+# (KSU_VERSION, default v3.3.1, 226 symbols — matches payload/kernelsu-6.4.0.apk
+# / 6.4.0).  For 6.3.3 the manager APK is v3.3.2 and `exp ksu-load` loads the
+# LKM embedded in that APK (243 symbols), so pass that LKM explicitly with
+# `--lkm <kernelsu.ko>` (e.g. copied from the device cache
+# /data/local/tmp/cve99491/cache/kernelsu.ko after one successful load, or
+# extracted with `ksud debug extract-binary android16-6.12_kernelsu.ko <out>`).
+#
 # Requirements (host):
 #   - python3, pip3 (payload_dumper, pyelftools, vmlinux-to-elf)
 #   - binutils `nm` (Xcode command line tools on macOS)
@@ -27,6 +35,7 @@ ROOT=$(pwd)
 
 OTA=""
 RELEASE=""
+LKM=""
 CVE_REPO="${CVE_REPO:-/tmp/cve99491}"
 WORK="${WORK:-$ROOT/build/firmware}"
 KSU_VERSION="${KSU_VERSION:-v3.3.1}"
@@ -41,6 +50,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --ota)      OTA=${2:?missing ota zip}; shift 2 ;;
         --release)  RELEASE=${2:?missing release}; shift 2 ;;
+        --lkm)      LKM=${2:?missing kernelsu.ko}; shift 2 ;;
         --cve-repo) CVE_REPO=${2:?missing path}; shift 2 ;;
         --work)     WORK=${2:?missing path}; shift 2 ;;
         --keep)     KEEP_WORK=1; shift ;;
@@ -145,12 +155,17 @@ python3 "$CVE_REPO/scripts/adapt.py" \
     --out "$WORK/out/adapt" 2>&1 | tail -30
 ok "payload/profile.json regenerated"
 
-step "Downloading official kernelsu.ko ($KSU_KMI)"
-LKM="$WORK/lkm-aarch64-${KSU_KMI}_kernelsu.ko"
-if [ ! -f "$LKM" ]; then
-    curl -sL --fail -o "$LKM" \
-        "https://github.com/tiann/KernelSU/releases/download/$KSU_VERSION/lkm-aarch64-${KSU_KMI}_kernelsu.ko" \
-        || die "download failed: pin another version with KSU_VERSION="
+if [ -n "$LKM" ]; then
+    step "Using provided kernelsu.ko"
+    [ -f "$LKM" ] || die "LKM not found: $LKM"
+else
+    step "Downloading official kernelsu.ko ($KSU_KMI, $KSU_VERSION)"
+    LKM="$WORK/lkm-aarch64-${KSU_KMI}_kernelsu.ko"
+    if [ ! -f "$LKM" ]; then
+        curl -sL --fail -o "$LKM" \
+            "https://github.com/tiann/KernelSU/releases/download/$KSU_VERSION/lkm-aarch64-${KSU_KMI}_kernelsu.ko" \
+            || die "download failed: pin another version with KSU_VERSION="
+    fi
 fi
 ls -lh "$LKM"
 

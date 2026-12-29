@@ -10,9 +10,16 @@ package com.dounx.picobox;
  *       it ships {@code lib/arm64-v8a/libksud.so}, from which the exploit
  *       extracts {@code ksud} and the matching {@code android16-6.12_kernelsu.ko};</li>
  *   <li>the LKM must be loaded once per boot by the exploit
- *       ({@code exp --ksu}); it patches the module's symbols against the
- *       bundled {@code ko-syms.txt} table and loads it with finit_module.</li>
+ *       ({@code exp --ksu} or {@code exp ksu-load}); it patches the module's symbols
+ *       against the bundled {@code ko-syms.txt} table and loads it with finit_module.</li>
  * </ol>
+ *
+ * <p>The LKM lives inside the installed manager APK, so the manager version
+ * must match the bundled {@code ko-syms.txt} of the running firmware
+ * (6.3.3 → v3.3.2 / 243 symbols, 6.4.0 → v3.3.1 / 226 symbols).
+ * {@link #installManager} therefore compares the installed APK with the
+ * deployed {@code /data/local/tmp/cve99491/kernelsu.apk} and installs/updates
+ * when they differ.</p>
  */
 public class KsuController {
 

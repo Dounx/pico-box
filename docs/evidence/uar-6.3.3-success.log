@@ -1,0 +1,234 @@
+# 6.3.3 UAR -> pbd -> KernelSU success evidence (PicoBox one-tap)
+# date: 2026-12-28 (device local time 09:30)
+# trigger: host/picobox.sh root (auto method -> UAR)
+# device: B3110/swan, ro.build.version.incremental=20261217181554, ro.build.display.id=6.3.3
+# boot_id: 81293c1d-b2fe-4668-868f-d45087564613
+# note: first UAR attempt in the previous boot failed (SB purge) and the device rebooted;
+#       this is the second attempt after reboot + host/setup.sh.
+# apk:  recorded with dist/PicoBox.apk sha256 f467100983e51218d9e72298740d0a2c6bb5092a48f72bac80eeb35e9c088cbd;
+#       the final build c1cc2f205824df8ba4bcd0715f45864719abb351572faabdac803cb277c4a301 only adds
+#       per-build manager APK bundling + manager md5 sync (see manager-sync-6.3.3.log); the UAR
+#       runner code is unchanged.
+
+## live state after success
+/system/bin/su -c id: uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0
+pbd ping: PONG pbd/1.0 uid=0 pid=12009
+getenforce: Enforcing
+/proc/modules: kernelsu 253952 0 - Live 0x0000000000000000 (O)
+
+## /data/local/tmp/cve99491/uar_run.log
+[*] profile=./uar-profile.json release=6.12.58-android16-6-maybe-dirty-4k label="PICO Space Pro B3110/swan 6.3.3 202612171804" verified=0
+[*] cpus old=0 morph=1 v=2 q=3
+[*] leak sweep 0 (delay=3 lead=0 qlag=0 vlag=0)
+[+] KASLR leak: ops=0xffffffe0b911ba88 slide=0x2037e00000
+[+] KASLR slide=0x2037e00000
+[*] cred sweep 0 (delay=3 lead=0 qlag=0 vlag=0)
+[*] cred leak peek=96 pid=11814(mine=11814) cred=0xffffff882819c600 self=0xffffff8ae01b0080/0xffffff8ae01b0080 ok=1 (k1_free=101 binder=2149/2149)
+[+] cred=0xffffff882819c600
+[*] write: selinux_state->permissive target=0xffffffe0baa34c40 delta=0x1
+[*] SB prime done
+    try 1 (slot=400 delay=8 lead=0 qlag=0 vlag=0)
+[*] SB predrain=1728 (free_est=704) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 14 -> 14
+    try 2 (slot=401 delay=28 lead=10000 qlag=2000 vlag=0)
+[*] SB predrain=1812 (free_est=788) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 3 (slot=402 delay=20 lead=0 qlag=2000 vlag=0)
+[*] SB predrain=1809 (free_est=785) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 4 (slot=403 delay=16 lead=30000 qlag=0 vlag=0)
+[*] SB predrain=1729 (free_est=705) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 5 (slot=404 delay=12 lead=10000 qlag=0 vlag=0)
+[*] SB predrain=1826 (free_est=802) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 6 (slot=405 delay=9 lead=0 qlag=0 vlag=0)
+[*] SB predrain=1833 (free_est=809) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 7 (slot=406 delay=32 lead=10000 qlag=2000 vlag=0)
+[*] SB predrain=1953 (free_est=929) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 8 (slot=407 delay=24 lead=0 qlag=2000 vlag=0)
+[*] SB predrain=2138 (free_est=1114) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 9 (slot=408 delay=18 lead=30000 qlag=0 vlag=0)
+[*] SB predrain=1759 (free_est=735) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=0; triggering purge
+[*] SB write triggered
+[*] selinux enforce=0
+[+] write ok: selinux_state->permissive
+[*] write: cred->cap_effective.lo target=0xffffff882819c640 delta=0x1
+[*] SB prime done
+    try 1 (slot=409 delay=14 lead=10000 qlag=0 vlag=0)
+[*] SB predrain=1890 (free_est=866) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 2 (slot=410 delay=10 lead=0 qlag=0 vlag=0)
+[*] SB predrain=1859 (free_est=835) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 3 (slot=411 delay=8 lead=30000 qlag=2000 vlag=0)
+[*] SB predrain=2218 (free_est=1194) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 4 (slot=412 delay=28 lead=0 qlag=2000 vlag=0)
+[*] SB predrain=2261 (free_est=1237) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 5 (slot=413 delay=20 lead=30000 qlag=0 vlag=0)
+[*] SB predrain=1891 (free_est=867) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 6 (slot=414 delay=16 lead=10000 qlag=0 vlag=0)
+[*] SB predrain=1900 (free_est=876) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=0; triggering purge
+[*] SB write triggered
+    CapEff now=0xffffffff
+[+] write ok: cred->cap_effective.lo
+[+] kread ready; pre-purge reclaim verification armed
+[*] sys_exit tp funcs=0 func=0
+[*] securebits=47
+[*] write: cred->uid target=0xffffff882819c608 delta=0x7d0
+[*] SB prime done
+    try 1 (slot=415 delay=12 lead=0 qlag=0 vlag=0)
+[*] SB predrain=2019 (free_est=995) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=0; triggering purge
+[*] SB write triggered
+[+] write ok: cred->uid
+[*] write: cred->euid target=0xffffff882819c618 delta=0x7d0
+[*] SB prime done
+    try 1 (slot=416 delay=9 lead=30000 qlag=2000 vlag=0)
+[*] SB predrain=2023 (free_est=999) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 2 (slot=417 delay=32 lead=0 qlag=2000 vlag=0)
+[*] SB predrain=2032 (free_est=1008) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 3 (slot=418 delay=24 lead=30000 qlag=0 vlag=0)
+[*] SB predrain=1901 (free_est=877) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 4 (slot=419 delay=18 lead=10000 qlag=0 vlag=0)
+[*] SB predrain=2025 (free_est=1001) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=0; triggering purge
+[*] SB write triggered
+[+] write ok: cred->euid
+[*] write: cred->securebits target=0xffffff882819c628 delta=0x2f
+[*] SB prime done
+    try 1 (slot=420 delay=14 lead=0 qlag=0 vlag=0)
+[*] SB predrain=1959 (free_est=935) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 2 (slot=421 delay=10 lead=30000 qlag=2000 vlag=0)
+[*] SB predrain=1991 (free_est=967) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=128; triggering purge
+[*] SB write triggered
+[+] write ok: cred->securebits
+uid=0 euid=0 gid=2000 egid=2000 CapEff=0xffffffff
+root_proof owner uid=2000 gid=2000
+[*] CapBnd before=0x8000c0
+[*] write: cred->cap_bset.lo target=0xffffff882819c648 delta=0x8000c1
+[*] SB prime done
+    try 1 (slot=422 delay=8 lead=10000 qlag=2000 vlag=0)
+[*] SB predrain=2156 (free_est=1132) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=128 free 64 -> 0
+    try 2 (slot=423 delay=28 lead=30000 qlag=0 vlag=0)
+[*] SB predrain=2018 (free_est=994) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 3 (slot=424 delay=20 lead=10000 qlag=0 vlag=0)
+[*] SB predrain=1838 (free_est=814) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=0; triggering purge
+[*] SB write triggered
+[*] write: cred->cap_bset.hi target=0xffffff882819c64c delta=0x1
+[*] SB prime done
+    try 1 (slot=425 delay=16 lead=0 qlag=0 vlag=0)
+[*] SB predrain=2107 (free_est=1083) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+    try 2 (slot=426 delay=12 lead=30000 qlag=2000 vlag=0)
+[*] SB predrain=2260 (free_est=1236) spray=4096
+[*] SB guards=1648
+[*] SB pre-armed topup=0 free 0 -> 0
+[*] SB sprayed free_after=0; triggering purge
+[*] SB write triggered
+[*] CapBnd after=0xffffffffffffffff
+[*] early exec probe:
+  ex0| uid=0(root) gid=2000(shell) groups=2000(shell),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:shell:s0
+  ex0| Uid:	0	0	0	0
+  ex0| Gid:	2000	2000	2000	2000
+  ex0| CapInh:	0000000000000000
+  ex0| CapPrm:	ffffffffffffffff
+  ex0| CapEff:	ffffffffffffffff
+  ex0| CapBnd:	ffffffffffffffff
+  ex0| CapAmb:	0000000000000000
+[*] handoff: slide=0x2037e00000 script=/data/local/tmp/cve99491/uar_after_root.sh
+[*] handoff script done rc=0
+
+## /data/local/tmp/cve99491/uar_after_root.log
+== uar after_root ==
+Mon Dec 28 09:30:14 CST 2026
+uid=0(root) gid=2000(shell) groups=2000(shell),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:shell:s0
+Uid:	0	0	0	0
+Gid:	2000	2000	2000	2000
+CapInh:	0000000000000000
+CapPrm:	ffffffffffffffff
+CapEff:	ffffffffffffffff
+CapBnd:	ffffffffffffffff
+CapAmb:	0000000000000000
+enforce=0
+slide=0x2037e00000
+== start pbd ==
+PONG pbd/1.0 uid=0 pid=12009== ksu-load ==
+[pm] cmd="pm path 'me.weishu.kernelsu'" rc=0 out="package:/data/app/~~oPZnhQzTAAyJ00lQXE4PaQ==/me.weishu.kernelsu-oHQW5ZaFGwYveTu8xzZ0qw==/base.apk
+"
+[pm] path="/data/app/~~oPZnhQzTAAyJ00lQXE4PaQ==/me.weishu.kernelsu-oHQW5ZaFGwYveTu8xzZ0qw==/base.apk" access=0 errno=17
+[ksu] manager apk via pm: /data/app/~~oPZnhQzTAAyJ00lQXE4PaQ==/me.weishu.kernelsu-oHQW5ZaFGwYveTu8xzZ0qw==/base.apk
+[ksu] cache hit manager=me.weishu.kernelsu ver=v3.3.2
+[ksu] ko_patch slide=0x2037e00000 release=6.12.58-android16-6-maybe-dirty-4k
+TRACK_THRONE=patched track=0x65a4 adrp=0x65e4 ldr=0x65e8 rd=x0
+NOENFORCE=patched count=1
+PATCHED=243 MISSING=0 TABLE=243 VERMAGIC=6.12.58-android16-6-maybe-dirty-4k SMP preempt mod_unload modversions aarch64
+[ksu] finit_module=0 errno=0
+[ksu] stage: cp '/data/local/tmp/cve99491/ksud' '/data/adb/ksud'
+[ksu] stage: mkdir -p '/data/adb/ksu/bin' '/data/adb/modules'
+[ksu] stage: chmod 755 '/data/adb/ksud'
+[ksu] stage: '/data/adb/ksud' install
+[ksu] stage: ln -sf '/data/adb/ksud' '/data/adb/ksu/bin'/su
+[ksu] stage: ln -sf '/data/adb/ksud' '/data/adb/ksu/bin'/ksud
+[ksu] stage: '/data/adb/ksud' feature set su_compat 1
+[ksu] stage: '/data/adb/ksud' feature set shell_su_adb_only 0
+[ksu] module live, userspace failures=0 enforce=1
+[+] ksu ready
+ksu-load rc=0
+== after ksu-load ==
+enforce=1
+kernelsu 253952 0 - Live 0x0000000000000000 (O)
+ls: /data/adb: Permission denied
+ls: /data/adb/ksu/bin: Permission denied
+
+## host/picobox.sh exec 'id' (via PicoBox RootController.execRoot -> su -c)
+uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0
+

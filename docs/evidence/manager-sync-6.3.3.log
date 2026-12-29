@@ -1,0 +1,70 @@
+# KernelSU manager APK sync / replace evidence (6.3.3, PicoBox)
+# date: 2026-12-28 (device local time 09:39-09:42)
+# device: B3110/swan, incremental=20261217181554, display.id=6.3.3
+#
+# bundled managers:
+#   payload/kernelsu-6.3.3.apk  v3.3.2  14877611 B  md5 b3ad06ba1a5887d7434a9c69b6f7b07b  sha256 6ec8cf9be90b88328e9298702b43be42c1d12f8843c34dddf8de6bee38115790
+#   payload/kernelsu-6.4.0.apk  v3.3.1  13637206 B  md5 c8d438ea5948522bfb5911da6ff3d91e  sha256 b4a059ace71de2fa65cc7f12b1c58d55fc23ab25e057ee4230ce779742abe450
+#
+# tests (all on the same rooted boot; module /data/adb/ksu stayed intact):
+#   1. installed manager v3.3.2 == bundled -> installManager returns '已安装…一致'
+#   2. manager uninstalled -> host/picobox.sh ksu -> pm install -r -d kernelsu.apk -> v3.3.2
+#   3. installed v3.3.1 (downgraded out-of-band) -> host/picobox.sh ksu -> pm install -> v3.3.2
+#   4. manual downgrade check for the 6.4.0 direction (v3.3.2 -> v3.3.1):
+#        pm install -r -d  => Failure [INSTALL_FAILED_VERSION_DOWNGRADE]
+#        pm uninstall      => Success
+#        pm install -r -d => Success (v3.3.1); su -c id and pbd still OK
+#      PicoBox's installManager falls back to this uninstall+install sequence when
+#      pm install -r -d leaves a different APK installed and an old version existed.
+#   5. host/picobox.sh ksu again -> upgraded back to v3.3.2
+
+## relevant PicoBox logcat lines (UTF-8)
+12-28 09:39:00 PicoBox: ▶ 加载 KernelSU（late-load） …
+12-28 09:39:02 PicoBox: --- 部署到 /data/local/tmp/cve99491（系统构建 20261217181554/6.3.3） ---
+12-28 09:39:02 PicoBox: ---
+12-28 09:39:02 PicoBox: b3ad06ba1a5887d7434a9c69b6f7b07b  /data/local/tmp/cve99491/kernelsu.apk
+12-28 09:39:02 PicoBox: KernelSU 管理器已安装（v3.3.2，与随附 APK 一致）
+12-28 09:39:02 PicoBox: KernelSU 已在本 boot 加载（su 可用）
+12-28 09:39:02 PicoBox: ✔ 加载 KernelSU（late-load） 完成
+12-28 09:39:48 PicoBox: ▶ 加载 KernelSU（late-load） …
+12-28 09:39:51 PicoBox: --- 部署到 /data/local/tmp/cve99491（系统构建 20261217181554/6.3.3） ---
+12-28 09:39:51 PicoBox: ---
+12-28 09:39:51 PicoBox: b3ad06ba1a5887d7434a9c69b6f7b07b  /data/local/tmp/cve99491/kernelsu.apk
+12-28 09:39:51 PicoBox: Success
+12-28 09:39:51 PicoBox: [+] KernelSU 管理器安装成功（v3.3.2）
+12-28 09:39:51 PicoBox: KernelSU 已在本 boot 加载（su 可用）
+12-28 09:39:51 PicoBox: ✔ 加载 KernelSU（late-load） 完成
+12-28 09:40:21 PicoBox: ▶ 加载 KernelSU（late-load） …
+12-28 09:40:24 PicoBox: --- 部署到 /data/local/tmp/cve99491（系统构建 20261217181554/6.3.3） ---
+12-28 09:40:24 PicoBox: ---
+12-28 09:40:24 PicoBox: b3ad06ba1a5887d7434a9c69b6f7b07b  /data/local/tmp/cve99491/kernelsu.apk
+12-28 09:40:24 PicoBox: Success
+12-28 09:40:24 PicoBox: [+] KernelSU 管理器安装成功（v3.3.2）
+12-28 09:40:24 PicoBox: KernelSU 已在本 boot 加载（su 可用）
+12-28 09:40:24 PicoBox: ✔ 加载 KernelSU（late-load） 完成
+12-28 09:41:44 PicoBox: ▶ 加载 KernelSU（late-load） …
+12-28 09:41:47 PicoBox: --- 部署到 /data/local/tmp/cve99491（系统构建 20261217181554/6.3.3） ---
+12-28 09:41:47 PicoBox: ---
+12-28 09:41:47 PicoBox: b3ad06ba1a5887d7434a9c69b6f7b07b  /data/local/tmp/cve99491/kernelsu.apk
+12-28 09:41:47 PicoBox: Success
+12-28 09:41:47 PicoBox: [+] KernelSU 管理器安装成功（v3.3.2）
+12-28 09:41:47 PicoBox: KernelSU 已在本 boot 加载（su 可用）
+12-28 09:41:47 PicoBox: ✔ 加载 KernelSU（late-load） 完成
+12-28 09:42:14 PicoBox: ▶ 加载 KernelSU（late-load） …
+12-28 09:42:18 PicoBox: --- 部署到 /data/local/tmp/cve99491（系统构建 20261217181554/6.3.3） ---
+12-28 09:42:18 PicoBox: ---
+12-28 09:42:18 PicoBox: b3ad06ba1a5887d7434a9c69b6f7b07b  /data/local/tmp/cve99491/kernelsu.apk
+12-28 09:42:18 PicoBox: Success
+12-28 09:42:18 PicoBox: [+] KernelSU 管理器安装成功（v3.3.2）
+12-28 09:42:18 PicoBox: KernelSU 已在本 boot 加载（su 可用）
+12-28 09:42:18 PicoBox: ✔ 加载 KernelSU（late-load） 完成
+
+## final device state
+dumpsys package me.weishu.kernelsu: versionName=v3.3.2
+installed manager path: /data/app/~~7gy7i1OyXBJsFiKWHY8F3A==/me.weishu.kernelsu----g5P0I1ms_UNnRNr6chA==/base.apk
+installed manager md5: b3ad06ba1a5887d7434a9c69b6f7b07b  (bundled v3.3.2 md5: b3ad06ba1a5887d7434a9c69b6f7b07b)
+/system/bin/su -c id: uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0
+pbd ping: PONG pbd/1.0 uid=0 pid=12009
+getenforce: Enforcing
+/proc/modules: kernelsu 253952 0 - Live 0x0000000000000000 (O)
+

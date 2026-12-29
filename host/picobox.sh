@@ -9,6 +9,7 @@
 #   ./host/picobox.sh root            # one-tap temporary root
 #   ./host/picobox.sh exec 'id'
 #   ./host/picobox.sh ksu             # install manager if needed + load LKM
+#   ./host/picobox.sh mode auto|uar|exp   # select root method (persisted)
 #   ./host/picobox.sh gms             # install/enable Google Play Services (needs KSU)
 #   ./host/picobox.sh stop
 #   ./host/picobox.sh clear           # remove PARKED marker (after a failed run)
@@ -42,6 +43,11 @@ case "${1:-}" in
     deploy)   "${START[@]}" --es cmd deploy ;;
     root)     "${START[@]}" --es cmd root ;;
     ksu)      "${START[@]}" --es cmd ksu ;;
+    mode)
+        case "${2:-}" in
+            auto|uar|exp) "${START[@]}" --es cmd mode --es arg "$2" ;;
+            *) echo "usage: $0 mode auto|uar|exp" >&2; exit 2 ;;
+        esac ;;
     gms)      "${START[@]}" --es cmd gms ;;
     installksu) "${START[@]}" --es cmd installksu ;;
     stop)     "${START[@]}" --es cmd stop ;;

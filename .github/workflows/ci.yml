@@ -213,7 +213,9 @@ jobs:
           echo "$BADGING" | grep -q "targetSdkVersion:'36'"
 
           CONTENTS=$(unzip -Z1 dist/PicoBox.apk)
-          for entry in classes.dex assets/pbd assets/exp assets/profile.json assets/ko-syms.txt assets/kernelsu.apk assets/shizuku.apk; do
+          for entry in classes.dex assets/pbd assets/exp assets/uar assets/uar-profile.json assets/uar_after_root.sh \
+              assets/profile-6.3.3.json assets/ko-syms-6.3.3.txt assets/profile-6.4.0.json assets/ko-syms-6.4.0.txt \
+              assets/kernelsu-6.3.3.apk assets/kernelsu-6.4.0.apk assets/shizuku.apk; do
             echo "$CONTENTS" | grep -qx "$entry" || { echo "Missing APK entry: $entry"; exit 1; }
           done
 

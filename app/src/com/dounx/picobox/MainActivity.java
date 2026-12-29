@@ -103,6 +103,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private LinearLayout homeMetaCol;
     private CeramicDialView dialView;
     private ModeSwitchView modeSwitch;
+    private TextView methodChip;
     private SetupChecklistView setupChecklist;
     private LinearLayout activeActionsRow;
     private TextView openMgrBtn;
@@ -127,11 +128,11 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     // Live device & privilege state
     private int statusSeq = 0;
-    private boolean ksuMode = true;
     private String runningSub = "";
     private String profileRelease = "";
     private String kernelRelease = "";
     private boolean profileOk = true;
+    private String profileProblemText = "";
     private String buildIncremental = "";
     private boolean pbdAlive = false;
     private String pbdInfo = "";
@@ -154,9 +155,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         super.onCreate(savedInstanceState);
         configureSystemBars();
 
-        profileRelease = RootController.profileRelease(this);
-        kernelRelease = System.getProperty("os.version", "");
-        profileOk = !profileRelease.isEmpty() && profileRelease.equals(kernelRelease);
+        buildIncremental = Build.VERSION.INCREMENTAL == null ? "" : Build.VERSION.INCREMENTAL;
+        refreshProfileState();
 
         buildUi();
 
@@ -282,8 +282,8 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     /**
      * Host-driven command interface (used by host/picobox.sh & tests):
      *   adb shell am start -n com.dounx.picobox/.MainActivity --es cmd root
-     * Commands: deploy | root | stop | ksu | installksu | exec (needs --es arg) |
-     *           reboot | clear | status
+     * Commands: deploy | root | stop | ksu | mode (arg auto|uar|exp) |
+     *           installksu | exec (needs --es arg) | reboot | clear | status
      */
     private void handleIntentCommand(Intent intent) {
         if (intent == null) {
@@ -301,21 +301,20 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     deployPayload();
                     break;
                 case "root":
-                    ksuMode = false;
-                    if (modeSwitch != null) {
-                        modeSwitch.setKsuSelected(false, false);
-                    }
                     oneTapRoot();
                     break;
                 case "stop":
                     stopRoot();
                     break;
                 case "ksu":
-                    ksuMode = true;
-                    if (modeSwitch != null) {
-                        modeSwitch.setKsuSelected(true, false);
-                    }
                     loadKernelSu();
+                    break;
+                case "mode":
+                    if (arg == null || arg.trim().isEmpty()) {
+                        appendLog("mode 需要 --es arg auto|uar|exp", -1);
+                    } else {
+                        setRootMethod(arg.trim().toLowerCase());
+                    }
                     break;
                 case "installksu":
                     installKsuManager();
@@ -652,6 +651,23 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = dp(20);
         homeLayout.addView(homeMetaCol, metaLp);
+
+        // Root method selector pill (auto / UAR / exp) — tap to switch
+        methodChip = new TextView(this);
+        methodChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        methodChip.setTypeface(Typeface.MONOSPACE);
+        methodChip.setTextColor(PorcelainTheme.INK_SECONDARY);
+        methodChip.setGravity(Gravity.CENTER);
+        methodChip.setMinHeight(dp(44));
+        methodChip.setBackground(PorcelainTheme.pill(this, PorcelainTheme.SURFACE_HOVER, 0));
+        methodChip.setPadding(dp(16), dp(8), dp(16), dp(8));
+        methodChip.setClickable(true);
+        SpatialTouch.bind(methodChip);
+        methodChip.setOnClickListener(v -> showMethodSheet());
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.bottomMargin = dp(8);
+        homeMetaCol.addView(methodChip, chipLp);
 
         // Mode switch hidden by default (KernelSU is the primary one-tap flow)
         modeSwitch = new ModeSwitchView(this);
@@ -1069,6 +1085,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
 
         modeSwitch.setVisibility(View.GONE);
+        if (methodChip != null) {
+            methodChip.setVisibility(View.VISIBLE);
+            methodChip.setText("Root 方式：" + methodSummary());
+        }
         setupChecklist.setVisibility(View.GONE);
         activeActionsRow.setVisibility(View.GONE);
         openMgrBtn.setVisibility(View.GONE);
@@ -1079,14 +1099,17 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         if (busy.get()) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
             dialView.setDialState(CeramicDialView.DialState.RUNNING, "", runningSub);
-            homeCaption.setText("请保持窗口开启，完成后自动就绪（约 10 秒～2 分钟）");
+            homeCaption.setText("请保持窗口开启，完成后自动就绪（约 10 秒～3 分钟）");
             return;
         }
 
         if (!profileOk) {
             headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.CARMINE));
-            dialView.setDialState(CeramicDialView.DialState.MISMATCH, "已锁定", "内核不匹配");
-            homeCaption.setText("为避免内核 panic，请用对应固件重建 payload");
+            dialView.setDialState(CeramicDialView.DialState.MISMATCH, "已锁定", "Profile / 方式不匹配");
+            homeCaption.setText(profileProblemText.isEmpty()
+                    ? "为避免内核 panic，请用对应固件重建 payload"
+                    : profileProblemText
+                    + "\n可在下方「Root 方式」或右上角 ⋯ → Root 方式 中切换");
             return;
         }
 
@@ -1154,10 +1177,16 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             return;
         }
 
-        // Default READY state (KernelSU primary flow; Temp Root tucked in Tools menu)
+        // Default READY state (KernelSU primary flow; method picked from build)
         headerDot.setBackground(PorcelainTheme.dot(PorcelainTheme.JADE));
-        dialView.setDialState(CeramicDialView.DialState.READY, "一键启用", "KernelSU · su");
-        homeCaption.setText("自动部署并安装管理器 · 耗时约 10s–2m · 重启恢复");
+        String eff = RootController.effectiveMethod(this, buildIncremental);
+        if (RootController.METHOD_UAR.equals(eff)) {
+            dialView.setDialState(CeramicDialView.DialState.READY, "一键启用", "UAR · CVE-2026-143204");
+            homeCaption.setText("将运行 UAR 提权并加载 KernelSU · 耗时约 10s–3m · 每次开机需重启后重试失败 · 重启恢复");
+        } else {
+            dialView.setDialState(CeramicDialView.DialState.READY, "一键启用", "KernelSU · su");
+            homeCaption.setText("自动部署并安装管理器 · 耗时约 10s–2m · 重启恢复");
+        }
     }
 
     private void onDialClicked() {
@@ -1208,9 +1237,18 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 + (buildIncremental.isEmpty() ? "" : " · " + buildIncremental);
         rows.add(new PorcelainSheet.RowItem("系统", sys, 0));
         rows.add(new PorcelainSheet.RowItem("内核", kernelRelease, 0));
+        String eff = RootController.effectiveMethod(this, buildIncremental);
+        rows.add(new PorcelainSheet.RowItem("Root 方式",
+                RootController.methodPref(this) + " → "
+                        + (eff.isEmpty() ? "不可用" : RootController.methodLabel(eff)),
+                eff.isEmpty() ? PorcelainTheme.CARMINE : 0));
         rows.add(new PorcelainSheet.RowItem("Profile",
                 profileOk ? "✓ 匹配" : "✗ 不匹配",
                 profileOk ? PorcelainTheme.JADE : PorcelainTheme.CARMINE));
+        if (!profileOk && !profileProblemText.isEmpty()) {
+            rows.add(new PorcelainSheet.RowItem("Profile 原因",
+                    profileProblemText.replace("\n", " · "), PorcelainTheme.CARMINE));
+        }
         rows.add(new PorcelainSheet.RowItem("Shizuku", shizukuStateText(),
                 (shizuku != null && shizuku.isBound()) ? PorcelainTheme.JADE : PorcelainTheme.INK_SECONDARY));
         if (pbdAlive) {
@@ -1256,6 +1294,10 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 "使用引导", "查看工作原理、Shizuku 准备步骤与提权模式说明",
                 PorcelainTheme.JADE_DARK, this::showOnboarding));
         items.add(new PorcelainSheet.ActionItem(
+                "Root 方式", "当前：" + methodSummary()
+                        + " · 自动（6.3.3→UAR / 6.4.0→exp）/ 手动选择",
+                PorcelainTheme.JADE_DARK, this::showMethodSheet));
+        items.add(new PorcelainSheet.ActionItem(
                 "刷新状态", "重新检测 Shizuku、pbd、KernelSU 与 PARKED",
                 0, () -> {
                     refreshStatus();
@@ -1282,9 +1324,20 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                     "停止临时 Root 守护进程", "停止 pbd（需重启后才能再次触发 exploit）",
                     PorcelainTheme.AMBER_DARK, this::stopRoot));
         } else if (profileOk && !ksuActive && shizuku != null && shizuku.isBound()) {
-            items.add(new PorcelainSheet.ActionItem(
-                    "备用：仅启用临时 Root (pbd)", "不安装 KernelSU 管理器，仅启动轻量守护进程",
-                    PorcelainTheme.INK_SECONDARY, this::oneTapRoot));
+            if (pbdAlive) {
+                items.add(new PorcelainSheet.ActionItem(
+                        "加载 KernelSU（使用已有临时 Root）",
+                        "通过正在运行的 pbd / root 通道执行 ksu-load",
+                        PorcelainTheme.JADE_DARK, this::loadKernelSu));
+            } else {
+                boolean uar = RootController.METHOD_UAR.equals(
+                        RootController.effectiveMethod(this, buildIncremental));
+                items.add(new PorcelainSheet.ActionItem(
+                        "备用：仅启用临时 Root (pbd)",
+                        uar ? "运行 UAR 提权；脚本同时会启动 pbd 并尝试加载 KernelSU"
+                                : "不安装 KernelSU 管理器，仅启动轻量守护进程",
+                        PorcelainTheme.INK_SECONDARY, this::oneTapRoot));
+            }
         }
         items.add(new PorcelainSheet.ActionItem(
                 "清除 PARKED 标记", "仅对旧 boot 残留有效（需二次确认）",
@@ -1294,6 +1347,64 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
                 PorcelainTheme.CARMINE, this::confirmReboot));
 
         sheet.showActionSheet("维护与工具", items);
+    }
+
+    // ---------------------------------------------------------- root method
+
+    private void refreshProfileState() {
+        profileRelease = RootController.profileRelease(this);
+        kernelRelease = System.getProperty("os.version", "");
+        String problem = RootController.profileProblem(this, buildIncremental, kernelRelease);
+        profileOk = problem == null;
+        profileProblemText = problem == null ? "" : problem;
+    }
+
+    private String methodSummary() {
+        String pref = RootController.methodPref(this);
+        String eff = RootController.effectiveMethod(this, buildIncremental);
+        if (RootController.METHOD_AUTO.equals(pref)) {
+            return "自动 → " + (eff.isEmpty() ? "未知构建" : RootController.methodLabel(eff));
+        }
+        return RootController.methodLabel(pref)
+                + (eff.isEmpty() ? "（当前构建不可用）" : "（手动）");
+    }
+
+    private void showMethodSheet() {
+        List<PorcelainSheet.ActionItem> items = new ArrayList<>();
+        String pref = RootController.methodPref(this);
+        String build = buildIncremental.isEmpty() ? Build.VERSION.INCREMENTAL : buildIncremental;
+        String auto = RootController.defaultMethodForBuild(build);
+        String autoLabel = auto.isEmpty() ? "当前构建未适配" : RootController.methodLabel(auto);
+
+        items.add(new PorcelainSheet.ActionItem(
+                (RootController.METHOD_AUTO.equals(pref) ? "✓ " : "") + "自动（按系统构建选择）",
+                "当前构建 " + (build == null || build.isEmpty() ? "未知" : build) + " → " + autoLabel,
+                PorcelainTheme.JADE, () -> setRootMethod(RootController.METHOD_AUTO)));
+
+        boolean is633 = RootController.isBuild633(build);
+        items.add(new PorcelainSheet.ActionItem(
+                (RootController.METHOD_UAR.equals(pref) ? "✓ " : "") + "UAR（CVE-2026-143204）",
+                "仅适配 6.3.3（" + RootController.BUILD_633 + "）：提权 + pbd + KernelSU；"
+                        + (is633 ? "当前可用" : "当前构建会被拒绝"),
+                is633 ? PorcelainTheme.JADE_DARK : PorcelainTheme.CARMINE,
+                () -> setRootMethod(RootController.METHOD_UAR)));
+
+        items.add(new PorcelainSheet.ActionItem(
+                (RootController.METHOD_EXP.equals(pref) ? "✓ " : "") + "exp（CVE-2026-99491）",
+                "适配 6.3.3 与 6.4.0（按设备构建自动部署对应 profile / ko-syms）",
+                PorcelainTheme.JADE_DARK,
+                () -> setRootMethod(RootController.METHOD_EXP)));
+
+        sheet.showActionSheet("Root 方式", items);
+    }
+
+    private void setRootMethod(String method) {
+        RootController.setMethodPref(this, method);
+        refreshProfileState();
+        renderHomeState();
+        appendLog("Root 方式已设为: " + methodSummary(), 0);
+        showToast("Root 方式: " + methodSummary());
+        refreshStatus();
     }
 
     private void showShizukuSheet() {
@@ -1472,7 +1583,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
         }
         return new OnboardingSheet.LiveState(
                 installed, alive, granted, bound,
-                profileOk, busy.get(), ksuMode, ksuActive, pbdAlive,
+                profileOk, busy.get(), true, ksuActive, pbdAlive,
                 parkedCurrentBoot, !ksuMgrVersion.isEmpty());
     }
 
@@ -1788,11 +1899,20 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             if (r.error != null) {
                 throw new IllegalStateException(r.error);
             }
+            // The UAR handoff script runs `exp ksu-load` right after gaining
+            // root; the LKM is extracted from the *installed* manager APK, so
+            // make sure the matching manager is installed before spending the
+            // one UAR chance of this boot.
+            String method = RootController.effectiveMethod(this, RootController.buildIncremental(shizuku));
+            String manager = "";
+            if (RootController.METHOD_UAR.equals(method)) {
+                manager = KsuController.installManager(shizuku);
+            }
             String out = RootController.startDaemon(this, shizuku);
             if (!RootController.isDaemonAlive(shizuku)) {
                 throw new IllegalStateException("Root daemon 未启动。exploit 输出:\n" + out);
             }
-            return r.log + "\n" + out;
+            return r.log + (manager.isEmpty() ? "" : "\n" + manager) + "\n" + out;
         }, () -> showToast("临时 Root 已启用"));
     }
 
@@ -2039,9 +2159,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
 
     private void refreshStatus() {
         final int seq = ++statusSeq;
-        profileRelease = RootController.profileRelease(this);
-        kernelRelease = System.getProperty("os.version", "");
-        profileOk = !profileRelease.isEmpty() && profileRelease.equals(kernelRelease);
+        refreshProfileState();
 
         if (shizuku == null || !shizuku.isBound()) {
             pbdAlive = false;
@@ -2087,7 +2205,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
     private String queryStatusInfo() {
         try {
             String script =
-                    "echo REL=$(getprop ro.build.version.incremental); " +
+                    "echo REL=$(getprop ro.build.version.incremental)/$(getprop ro.build.display.id); " +
                     "echo BOOTID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); " +
                     "echo PARKID=$(cat " + RootController.PARKED + " 2>/dev/null); " +
                     "echo PBD=$(" + RootController.REMOTE_PBD + " ping " + RootController.REMOTE_SOCK + " 2>&1 | head -1); " +
@@ -2141,6 +2259,7 @@ public class MainActivity extends Activity implements ShizukuShell.Listener {
             }
         }
         buildIncremental = rel;
+        refreshProfileState();
         pbdAlive = pbd.contains("PONG");
         pbdInfo = pbdAlive ? pbd.replace("PONG ", "").trim() : "";
         ksuActive = su.contains("u:r:ksu:s0");
