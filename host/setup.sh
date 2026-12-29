@@ -58,7 +58,20 @@ wait_device() {
 install_apks() {
     step "Installing PicoBox"
     [ -f "$APK" ] || die "missing $APK — run ./build.sh first"
-    "${ADB[@]}" install -r "$APK" >/dev/null
+    local out
+    if ! out=$("${ADB[@]}" install -r -d "$APK" 2>&1); then
+        if printf '%s' "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE'; then
+            warn "已安装的 PicoBox 与本 APK 签名不同，卸载旧版后重装（仅清除应用偏好）"
+            "${ADB[@]}" uninstall "$PKG" >/dev/null 2>&1 || true
+            if ! out=$("${ADB[@]}" install "$APK" 2>&1); then
+                printf '%s\n' "$out" >&2
+                die "PicoBox install failed"
+            fi
+        else
+            printf '%s\n' "$out" >&2
+            die "PicoBox install failed"
+        fi
+    fi
     ok "PicoBox installed"
 
     if adbs pm path "$SHIZUKU_PKG" 2>/dev/null | grep -q '^package:'; then
@@ -112,8 +125,19 @@ grant_shizuku_permission() {
         json_json='{"version":2,"packages":[]}'
     fi
 
-    local merged
-    merged=$(python3 - "$json_json" "$uid" "$PKG" <<'PY'
+    local merged py=""
+    if [ -n "${PYTHON:-}" ]; then
+        py="$PYTHON"
+    else
+        for c in python python3; do
+            if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import json' >/dev/null 2>&1; then
+                py="$c"
+                break
+            fi
+        done
+    fi
+    [ -n "$py" ] || die "python3/python not found (needed to update Shizuku's permission file)"
+    merged=$("$py" - "$json_json" "$uid" "$PKG" <<'PY'
 import json, sys
 old, uid, pkg = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 data = json.loads(old)

@@ -15,4 +15,10 @@ interface IPicoShell {
 
     /** Service version marker. */
     String version() = 3;
+
+    /**
+     * Run `sh -c cmd`, return {merged stdout+stderr, decimal exit code}.
+     * Exit code 124 means the command timed out, 127 means it failed to start.
+     */
+    String[] execResult(String cmd, int timeoutSec) = 4;
 }

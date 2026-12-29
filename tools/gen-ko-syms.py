@@ -55,12 +55,35 @@ def elf_undefined(path):
     return sorted(set(names))
 
 
+def elf_symbols(path):
+    """Read the symbol table directly with pyelftools (portable fallback
+    for hosts without GNU nm, or with an LLVM nm that chokes on vmlinux)."""
+    try:
+        from elftools.elf.elffile import ELFFile
+    except ImportError:
+        sys.exit("pyelftools is required: pip3 install pyelftools")
+    with open(path, "rb") as f:
+        symtab = ELFFile(f).get_section_by_name(".symtab")
+        if symtab is None:
+            sys.exit(f"{path}: no .symtab")
+        symbols = {}
+        for sym in symtab.iter_symbols():
+            if not sym.name:
+                continue
+            addr = sym["st_value"]
+            if not addr:
+                continue
+            symbols.setdefault(sym.name, (format(addr, "x"),
+                                          sym["st_info"]["type"]))
+    return symbols
+
+
 def nm_symbols(path):
     try:
         out = subprocess.run(["nm", path], capture_output=True, text=True,
                              check=True).stdout
-    except FileNotFoundError:
-        sys.exit("`nm` not found (install binutils / Xcode command line tools)")
+    except (OSError, subprocess.CalledProcessError):
+        return elf_symbols(path)
     symbols = {}
     for line in out.splitlines():
         parts = line.split()
@@ -72,7 +95,7 @@ def nm_symbols(path):
         except ValueError:
             continue
         symbols.setdefault(name, (addr, typ))
-    return symbols
+    return symbols or elf_symbols(path)
 
 
 def main():
@@ -96,7 +119,7 @@ def main():
     ]
     for name in want:
         lines.append(f"{name} 0x{syms[name][0]}")
-    with open(args.out, "w") as f:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
     print(f"[+] wrote {args.out}: {len(want)} symbols for {args.release}")

@@ -49,13 +49,22 @@ public class PicoShellService extends IPicoShell.Stub {
 
     @Override
     public String version() {
-        return "pico-shell/1";
+        return "pico-shell/2";
     }
 
     @Override
     public String exec(String cmd, int timeoutSec) {
+        return run(cmd, timeoutSec)[0];
+    }
+
+    @Override
+    public String[] execResult(String cmd, int timeoutSec) {
+        return run(cmd, timeoutSec);
+    }
+
+    private static String[] run(String cmd, int timeoutSec) {
         if (cmd == null || cmd.isEmpty()) {
-            return "";
+            return new String[]{"", "0"};
         }
         Process process = null;
         try {
@@ -84,9 +93,13 @@ public class PicoShellService extends IPicoShell.Stub {
 
             int t = Math.max(1, timeoutSec);
             boolean finished = process.waitFor(t, java.util.concurrent.TimeUnit.SECONDS);
+            int exitCode;
             if (!finished) {
                 process.destroyForcibly();
                 process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+                exitCode = 124;
+            } else {
+                exitCode = process.exitValue();
             }
             reader.join(2000);
 
@@ -100,10 +113,10 @@ public class PicoShellService extends IPicoShell.Stub {
             if (text.length() > MAX_OUTPUT) {
                 text = text.substring(0, MAX_OUTPUT) + "\n[pico-shell] 输出过大已截断";
             }
-            return text;
+            return new String[]{text, String.valueOf(exitCode)};
         } catch (Exception e) {
             Log.w(TAG, "exec failed", e);
-            return "[pico-shell] 执行失败: " + e;
+            return new String[]{"[pico-shell] 执行失败: " + e, "127"};
         } finally {
             if (process != null) {
                 try {

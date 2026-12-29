@@ -6,11 +6,11 @@
 #   ./build.sh            build dist/PicoBox.apk
 #   ./build.sh clean      remove build outputs
 #
-# Requirements (macOS / Linux):
+# Requirements (macOS / Linux, or Windows via Git Bash):
 #   - Android SDK build-tools 36.1.0 (aapt2, aidl, d8, zipalign, apksigner)
 #   - Android platform android-36 (android.jar)
 #   - Android NDK (28.2.13676358 by default, override with NDK=...)
-#   - JDK 11+
+#   - JDK 11+ (JDK 17 recommended; build-tools 36's d8/apksigner target 17)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -68,7 +68,9 @@ if [ "${1:-}" = "clean" ]; then
     exit 0
 fi
 
-for f in "$BT/aapt2" "$BT/aidl" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$AJ" "$CC"; do
+D8="$BT/d8"; [ -e "$D8" ] || D8="$BT/d8.bat"
+APKSIGNER="$BT/apksigner"; [ -e "$APKSIGNER" ] || APKSIGNER="$BT/apksigner.bat"
+for f in "$BT/aapt2" "$BT/aidl" "$D8" "$BT/zipalign" "$APKSIGNER" "$AJ" "$CC"; do
     [ -e "$f" ] || { red "missing tool: $f"; exit 1; }
 done
 for f in payload/exp payload/profile.json payload/ko-syms.txt payload/kernelsu.apk payload/shizuku.apk \
@@ -94,7 +96,15 @@ ls -l "$OUT/assets/"
 
 # ------------------------------------------------------------------ aidl --
 step "Compiling AIDL"
-"$BT/aidl" -I app/src -o "$OUT/gen" app/src/com/dounx/picobox/IPicoShell.aidl
+AIDL_SRC="$ROOT/app/src"
+AIDL_INPUT="$ROOT/app/src/com/dounx/picobox/IPicoShell.aidl"
+AIDL_OUT="$OUT/gen"
+if command -v cygpath >/dev/null 2>&1; then
+    AIDL_SRC=$(cygpath -w "$AIDL_SRC")
+    AIDL_INPUT=$(cygpath -w "$AIDL_INPUT")
+    AIDL_OUT=$(cygpath -w "$AIDL_OUT")
+fi
+"$BT/aidl" -I "$AIDL_SRC" -o "$AIDL_OUT" "$AIDL_INPUT"
 
 # ------------------------------------------------------------- BuildInfo --
 step "Generating BuildInfo ($VERSION_NAME / $VERSION_CODE / $BUILD_CHANNEL)"
@@ -126,7 +136,7 @@ EOF
 # ------------------------------------------------------------- javac/d8 --
 step "Compiling Java"
 SZ_CP="$AJ:$ROOT/payload/shizuku/shizuku-provider.jar:$ROOT/payload/shizuku/shizuku-aidl.jar:$ROOT/payload/shizuku/androidx-annotation.jar"
-find app/src third_party/shizuku-api "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+( cd "$ROOT" && find app/src third_party/shizuku-api build/app/gen -name '*.java' ) > "$OUT/sources.txt"
 # The Shizuku sources in third_party are only used for the client API classes
 # (rikka.shizuku.* / rikka.sui.*); ShizukuProvider and BinderContainer come from
 # the prebuilt jars above.
@@ -134,8 +144,8 @@ javac -source 11 -target 11 -encoding UTF-8 -nowarn \
       -classpath "$SZ_CP" -d "$OUT/classes" @"$OUT/sources.txt"
 
 step "Dexing (d8)"
-find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
-"$BT/d8" --lib "$AJ" --min-api 34 --output "$OUT/dex" \
+( cd "$ROOT" && find build/app/classes -name '*.class' ) > "$OUT/classes.txt"
+"$D8" --lib "$AJ" --min-api 34 --output "$OUT/dex" \
     @"$OUT/classes.txt" \
     payload/shizuku/shizuku-provider.jar \
     payload/shizuku/shizuku-aidl.jar \
@@ -160,7 +170,11 @@ else
         -A "$OUT/assets"
 fi
 
-( cd "$OUT/dex" && zip -q -j ../unsigned.apk classes.dex )
+if command -v zip >/dev/null 2>&1; then
+    ( cd "$OUT/dex" && zip -q -j ../unsigned.apk classes.dex )
+else
+    ( cd "$OUT/dex" && jar ufM ../unsigned.apk classes.dex )
+fi
 
 step "Aligning and signing"
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
@@ -176,10 +190,10 @@ if [ ! -f "$KS" ]; then
         -dname "CN=Android Debug,O=Android,C=US" >/dev/null
 fi
 mkdir -p "$DIST"
-"$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+"$APKSIGNER" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
     --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
     --out "$DIST/PicoBox.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify --print-certs "$DIST/PicoBox.apk"
+"$APKSIGNER" verify --print-certs "$DIST/PicoBox.apk"
 
 step "Result"
 ls -lh "$DIST/PicoBox.apk"
